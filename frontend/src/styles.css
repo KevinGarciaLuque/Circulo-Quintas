@@ -1,0 +1,29 @@
+.circle-wrapper {
+    text-align: center;
+  }
+  
+  .circle-container {
+    position: relative;
+    display: inline-block;
+  }
+  
+  .arrow {
+    position: absolute;
+    top: -30px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 32px;
+    color: green;
+    z-index: 2;
+  }
+  
+  .controls {
+    margin-top: 20px;
+  }
+  
+  button {
+    margin: 0 10px;
+    padding: 8px 16px;
+    cursor: pointer;
+  }
+  
