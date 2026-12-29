@@ -71,6 +71,13 @@ export async function adminApi(req, res, path, { users, send, body, ip }) {
     return send(res, 200, {});
   }
 
+  if (path === "/api/auth/profile" && req.method === "PUT") {
+    // Cada uno solo puede cambiar su nombre: el correo y el rol son del administrador
+    const { name } = cleanUser({ name: (await body(req)).name ?? "" }, true);
+    await users.update(me.id, { name });
+    return send(res, 200, { ...me, name });
+  }
+
   if (path === "/api/auth/password" && req.method === "PUT") {
     const data = await body(req);
     if (!(await checkPassword(data.current ?? "", await users.password(me.id)))) throw invalid("La contraseña actual no es correcta");

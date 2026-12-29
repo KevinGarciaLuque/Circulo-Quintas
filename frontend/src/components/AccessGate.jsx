@@ -83,5 +83,5 @@ export default function AccessGate({ children }) {
   };
 
   if (user === undefined) return <p className="p-6 text-center text-mute">Cargando…</p>;
-  return user ? children(user, logout) : <Login onLogin={enter} />;
+  return user ? children(user, logout, enter) : <Login onLogin={enter} />;
 }

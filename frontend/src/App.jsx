@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LiveView from "./components/LiveView.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
 import AccessGate from "./components/AccessGate.jsx";
+import Profile from "./components/Profile.jsx";
+import UserMenu from "./components/UserMenu.jsx";
 import { createRoom, endRoom, publisher } from "./music/live.js";
 import CircleOfFifths from "./components/CircleOfFifths.jsx";
 import KeyPanel from "./components/KeyPanel.jsx";
@@ -37,25 +39,28 @@ function usePersisted(name, initial) {
 
 const roomInLink = () => window.location.hash.match(/^#sala=([\w-]+)$/)?.[1] ?? null;
 
-// Con un enlace de ensayo se abre solo la pantalla del músico; con #admin, el panel
-function Screens({ user, onLogout }) {
+const pageInLink = () => (["#admin", "#perfil"].includes(window.location.hash) ? window.location.hash : null);
+
+// Con un enlace de ensayo se abre solo la pantalla del músico; #admin y #perfil, sus páginas
+function Screens({ user, onUser, onLogout }) {
   const [room, setRoom] = useState(roomInLink);
-  const [adminOpen, setAdminOpen] = useState(() => window.location.hash === "#admin");
+  const [page, setPage] = useState(pageInLink);
   const [notation, setNotation] = usePersisted("cq.notation", "solfege");
   useEffect(() => {
     const read = () => {
       setRoom(roomInLink());
-      setAdminOpen(window.location.hash === "#admin");
+      setPage(pageInLink());
     };
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  if (adminOpen) return <AdminPanel user={user} onLogout={onLogout} />;
+  if (page === "#admin" && user.role === "superadmin") return <AdminPanel user={user} onLogout={onLogout} />;
+  if (page) return <Profile user={user} onUser={onUser} onLogout={onLogout} />;
   return room ? <LiveView key={room} room={room} notation={notation} onNotation={setNotation} /> : <Studio notation={notation} setNotation={setNotation} user={user} onLogout={onLogout} />;
 }
 
 export default function App() {
-  return <AccessGate>{(user, logout) => <Screens user={user} onLogout={logout} />}</AccessGate>;
+  return <AccessGate>{(user, logout, update) => <Screens user={user} onUser={update} onLogout={logout} />}</AccessGate>;
 }
 
 function Studio({ notation, setNotation, user, onLogout }) {
@@ -169,14 +174,17 @@ function Studio({ notation, setNotation, user, onLogout }) {
       <header className="sticky top-0 z-20 border-b border-line bg-night/80 backdrop-blur">
         <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
-            <span className="hidden size-9 shrink-0 place-items-center min-[420px]:grid rounded-full border-2 border-gold font-display text-gold">5</span>
-            <h1 className="whitespace-nowrap font-display text-base leading-tight sm:text-xl">Círculo de Quintas</h1>
+            <span className="grid size-9 shrink-0 place-items-center rounded-full border-2 border-gold font-display text-gold">5</span>
+            <h1 className="whitespace-nowrap font-display text-base leading-tight max-[480px]:sr-only sm:text-xl md:max-lg:sr-only">Círculo de Quintas</h1>
           </div>
           <nav className="segment hidden md:inline-flex">{tabs("inline-flex items-center gap-2 !px-2.5 lg:!px-4")}</nav>
+          <div className="flex items-center gap-2">
           <div className="segment" role="group" aria-label="Notación">
             {[["solfege", "Do Re Mi"], ["letters", "C D E"]].map(([id, label]) => (
               <button key={id} className="whitespace-nowrap" aria-pressed={notation === id} onClick={() => setNotation(id)}>{label}</button>
             ))}
+          </div>
+          <UserMenu user={user} onLogout={onLogout} />
           </div>
         </div>
       </header>
@@ -235,11 +243,6 @@ function Studio({ notation, setNotation, user, onLogout }) {
 
       <footer className="px-4 text-center text-xs text-mute">
         Sonidos: FluidR3_GM, licencia <a className="underline" href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
-        <div className="mt-1">
-          {user.name}{" · "}
-          <a className="underline" href="#admin">{user.role === "superadmin" ? "Administración" : "Mi cuenta"}</a>{" · "}
-          <button className="underline" onClick={onLogout}>Cerrar sesión</button>
-        </div>
       </footer>
 
       {stage && (

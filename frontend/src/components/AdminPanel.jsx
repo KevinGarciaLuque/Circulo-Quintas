@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import Field from "./Field.jsx";
 import { api } from "../music/account.js";
+import { ROLE_NAMES } from "../music/roles.js";
 
-const ROLE_NAMES = { superadmin: "Super admin", director: "Director", musico: "Músico" };
 const EMPTY = { id: null, name: "", email: "", role: "musico", active: true, password: "" };
 
 const date = (value) => (value ? new Date(value).toLocaleDateString("es", { day: "2-digit", month: "short", year: "numeric" }) : "nunca");
@@ -32,30 +32,12 @@ function UserForm({ user, isMe, onSave, onCancel }) {
   );
 }
 
-function PasswordForm({ onSave, onCancel }) {
-  const [current, setCurrent] = useState("");
-  const [password, setPassword] = useState("");
-  return (
-    <form className="card space-y-3" onSubmit={(e) => { e.preventDefault(); onSave({ current, password }); }}>
-      <h2 className="title">Cambiar mi contraseña</h2>
-      <Field label="Contraseña actual" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Field label="Contraseña nueva" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        <button className="btn btn-on">Cambiar</button>
-        <button type="button" className="btn" onClick={onCancel}>Cancelar</button>
-      </div>
-    </form>
-  );
-}
-
 export default function AdminPanel({ user: me, onLogout }) {
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(null);
-  const [changing, setChanging] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const admin = me.role === "superadmin";
 
   // Ejecuta una acción mostrando su error; si la sesión venció, vuelve a la entrada
   const attempt = async (action, done = "") => {
@@ -72,8 +54,8 @@ export default function AdminPanel({ user: me, onLogout }) {
   const reload = async () => setUsers(await api("users"));
 
   useEffect(() => {
-    if (admin) api("users").then(setUsers, (e) => setError(e.message));
-  }, [admin]);
+    api("users").then(setUsers, (e) => setError(e.message));
+  }, []);
 
   const save = (data) => attempt(async () => {
     const { id, name, email, role, password } = data;
@@ -99,8 +81,6 @@ export default function AdminPanel({ user: me, onLogout }) {
           <h1 className="font-display text-lg sm:text-xl">Administración</h1>
           <div className="flex flex-wrap gap-2">
             <a className="btn" href="#">Ir a la app</a>
-            <button className="btn" onClick={() => { setChanging(true); setEditing(null); }}>Mi contraseña</button>
-            <button className="btn" onClick={onLogout}>Salir</button>
           </div>
         </div>
       </header>
@@ -110,18 +90,7 @@ export default function AdminPanel({ user: me, onLogout }) {
             <p className="text-sm text-mute">{me.name} · {ROLE_NAMES[me.role]}</p>
             {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
             {message && <p className="text-sm text-mint" role="status">{message}</p>}
-            {changing && (
-              <PasswordForm
-                onCancel={() => setChanging(false)}
-                onSave={(data) => attempt(async () => {
-                  await api("auth/password", "PUT", data);
-                  setChanging(false);
-                }, "Contraseña cambiada.")}
-              />
-            )}
             {editing && <UserForm key={editing.id ?? "new"} user={editing} isMe={editing.id === me.id} onSave={save} onCancel={() => setEditing(null)} />}
-            {!admin && !changing && <p className="card text-mute">Tu cuenta no administra usuarios.</p>}
-            {admin && (
               <div className="card space-y-3">
                 <div className="grid grid-cols-3 gap-2 text-center">
                   {[["Usuarios", users.length], ["Activos", users.filter((u) => u.active).length], ["Directores", users.filter((u) => u.role === "director").length]].map(([label, total]) => (
@@ -133,7 +102,7 @@ export default function AdminPanel({ user: me, onLogout }) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <input className="field min-w-0 flex-1" type="search" placeholder="Buscar por nombre o correo" value={search} onChange={(e) => setSearch(e.target.value)} />
-                  <button className="btn btn-on" onClick={() => { setEditing(EMPTY); setChanging(false); }}>Nuevo usuario</button>
+                  <button className="btn btn-on" onClick={() => { setEditing(EMPTY); }}>Nuevo usuario</button>
                 </div>
                 <ul className="space-y-2">
                   {found.map((user) => (
@@ -146,7 +115,7 @@ export default function AdminPanel({ user: me, onLogout }) {
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <button className="btn !px-3" onClick={() => { setEditing({ ...user, password: "" }); setChanging(false); window.scrollTo(0, 0); }}>Editar</button>
+                        <button className="btn !px-3" onClick={() => { setEditing({ ...user, password: "" }); window.scrollTo(0, 0); }}>Editar</button>
                         {user.id !== me.id && <button className="btn !px-3" onClick={() => toggle(user)}>{user.active ? "Desactivar" : "Activar"}</button>}
                         {user.id !== me.id && <button className="btn !px-3" onClick={() => remove(user)}>Borrar</button>}
                       </div>
@@ -155,7 +124,6 @@ export default function AdminPanel({ user: me, onLogout }) {
                 </ul>
                 {!found.length && <p className="text-sm text-mute">No hay usuarios con esa búsqueda.</p>}
               </div>
-            )}
           </>
       </main>
     </div>
