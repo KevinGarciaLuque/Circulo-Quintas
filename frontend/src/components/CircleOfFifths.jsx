@@ -1,337 +1,151 @@
-import React, { useMemo, useRef, useState, useEffect } from "react";
-import { color, motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { useMotionValueEvent, useSpring } from "framer-motion";
+import { MAJORS, MINORS, DIATONIC, formatChord } from "../music/theory.js";
 
-const MAJORS = ["C","G","D","A","E","B","F#","C#","G#","D#","A#","F"];
-const RELATIVE_MINORS = ["Am","Em","Bm","F#m","C#m","G#m","D#m","A#m","Fm","Cm","Gm","Dm"];
-const DIATONIC_TRIADS = ["I","ii","iii","IV","V","vi","vii°"];
+const SIZE = 460;
+const C = SIZE / 2;
+const OUTER = 210;
+const INNER = 126;
+const MINOR_INNER = 78;
+const STEP = 360 / MAJORS.length;
+const TOP = -90 - STEP / 2; // borde izquierdo del sector que queda arriba
 
-const DIATONIC_CHORDS_MAJOR = {
-  C: ["C", "Dm", "Em", "F", "G", "Am", "B°"],
-  G: ["G", "Am", "Bm", "C", "D", "Em", "F#°"],
-  D: ["D", "Em", "F#m", "G", "A", "Bm", "C#°"],
-  A: ["A", "Bm", "C#m", "D", "E", "F#m", "G#°"],
-  E: ["E", "F#m", "G#m", "A", "B", "C#m", "D#°"],
-  B: ["B", "C#m", "D#m", "E", "F#", "G#m", "A#°"],
-  "F#": ["F#", "G#m", "A#m", "B", "C#", "D#m", "E#°"],
-  "C#": ["C#", "D#m", "E#m", "F#", "G#", "A#m", "B#°"],
-  "G#": ["G#", "A#m", "Cm", "C#", "D#", "Fm", "G°"],
-  "D#": ["D#", "Fm", "Gm", "G#", "A#", "Cm", "D°"],
-  "A#": ["A#", "Cm", "Dm", "D#", "F", "Gm", "A°"],
-  F: ["F", "Gm", "Am", "A#", "C", "Dm", "E°"],
-};
-
-function polar(cx, cy, r, deg) {
+function polar(r, deg) {
   const rad = (deg * Math.PI) / 180;
-  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+  return [C + r * Math.cos(rad), C + r * Math.sin(rad)];
 }
 
-function useDragRotate(onRotateEnd) {
-  const ref = useRef(null);
-  const [angle, setAngle] = useState(0);
-  const dragging = useRef(false);
-  const startAngle = useRef(0);
+function arcPath(startDeg, spanDeg, rInner, rOuter) {
+  const end = startDeg + spanDeg;
+  return [
+    `M ${polar(rInner, startDeg).join(" ")}`,
+    `L ${polar(rOuter, startDeg).join(" ")}`,
+    `A ${rOuter} ${rOuter} 0 0 1 ${polar(rOuter, end).join(" ")}`,
+    `L ${polar(rInner, end).join(" ")}`,
+    `A ${rInner} ${rInner} 0 0 0 ${polar(rInner, startDeg).join(" ")}`,
+    "Z",
+  ].join(" ");
+}
+
+// Diferencia entre dos ángulos por el camino más corto (-180 a 180)
+const shortest = (deg) => ((((deg % 360) + 540) % 360) - 180);
+
+export default function CircleOfFifths({ index, onChange, notation }) {
+  const svgRef = useRef(null);
+  const spring = useSpring(-index * STEP, { stiffness: 80, damping: 15, mass: 0.6 });
+  const [shown, setShown] = useState(-index * STEP); // ángulo que se está dibujando
+  useMotionValueEvent(spring, "change", setShown);
+  const [angle, setAngle] = useState(-index * STEP);
+  const [dragging, setDragging] = useState(false);
+  const last = useRef(0);
+  const [prevIndex, setPrevIndex] = useState(index);
+
+  // Al cambiar de tonalidad, girar por el camino más corto
+  if (index !== prevIndex) {
+    setPrevIndex(index);
+    setAngle((a) => a + shortest(-index * STEP - a));
+  }
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    if (dragging) spring.jump(angle);
+    else spring.set(angle);
+    if (dragging) setShown(angle);
+  }, [angle, dragging, spring]);
 
-    const center = () => {
-      const rect = el.getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    };
-
-    const onDown = (e) => {
-      dragging.current = true;
-      const c = center();
-      const pt = e.touches ? e.touches[0] : e;
-      const x = pt.clientX - c.x;
-      const y = pt.clientY - c.y;
-      startAngle.current = Math.atan2(y, x);
-    };
-
-    const onMove = (e) => {
-      if (!dragging.current) return;
-      const c = center();
-      const pt = e.touches ? e.touches[0] : e;
-      const x = pt.clientX - c.x;
-      const y = pt.clientY - c.y;
-      const a = Math.atan2(y, x);
-      const diff = a - startAngle.current;
-      setAngle((prev) => prev + (diff * 180) / Math.PI);
-      startAngle.current = a;
-    };
-
-    const onUp = () => {
-      if (dragging.current && onRotateEnd) onRotateEnd(angle);
-      dragging.current = false;
-    };
-
-    el.addEventListener("mousedown", onDown);
-    el.addEventListener("touchstart", onDown, { passive: true });
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("touchmove", onMove, { passive: true });
-    window.addEventListener("mouseup", onUp);
-    window.addEventListener("touchend", onUp);
-
-    return () => {
-      el.removeEventListener("mousedown", onDown);
-      el.removeEventListener("touchstart", onDown);
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("touchmove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      window.removeEventListener("touchend", onUp);
-    };
-  }, [angle, onRotateEnd]);
-
-  return { ref, angle, setAngle };
-}
-
-export default function CircleOfFifthsRoulette({ className = "" }) {
-  const [index, setIndex] = useState(0);
-  const stepDeg = 360 / MAJORS.length;
-  const { ref, angle, setAngle } = useDragRotate((finalAngle) => {
-    const snapped = Math.round(finalAngle / stepDeg) * stepDeg;
-    const normalized = ((snapped % 360) + 360) % 360;
-    setAngle(normalized);
-    const newIndex = (12 - Math.round(normalized / stepDeg)) % 12;
-    setIndex(newIndex);
-  });
-
-  const ringRotation = useMemo(() => (360 + -index * stepDeg) % 360, [index, stepDeg]);
-  useEffect(() => { setAngle(ringRotation); }, [ringRotation, setAngle]);
-
-  const key = MAJORS[index];
-  const relMinor = RELATIVE_MINORS[index];
-  const chords = DIATONIC_CHORDS_MAJOR[key] ?? [];
-  const [I, ii, iii, IV, V, vi] = chords;
-
-  const size = 460;
-  const cx = size / 2, cy = size / 2;
-  const outerR = 210;
-  const innerR = 126;
-  const labelR = (outerR + innerR) / 2;
-  const minorInnerR = 86;
-
-  const ArrowBtn = ({ dir = 1 }) => (
-    <button
-      onClick={() => setIndex((i) => (i + dir + 12) % 12)}
-      className="px-3 py-2 rounded-2xl shadow hover:shadow-md active:scale-95 transition text-sm bg-white/90 backdrop-blur border border-zinc-200"
-    >
-      {dir > 0 ? "+5♯ / derecha" : "-5♭ / izquierda"}
-    </button>
-  );
-
-  const ringWindowPath = (startDeg, spanDeg, rInner, rOuter) => {
-    const p = (a, r) => polar(cx, cy, r, a);
-    const a0 = startDeg, a1 = startDeg + spanDeg;
-    return [
-      `M ${p(a0, rInner).join(" ")}`,
-      `L ${p(a0, rOuter).join(" ")}`,
-      `A ${rOuter} ${rOuter} 0 0 1 ${p(a1, rOuter).join(" ")}`,
-      `L ${p(a1, rInner).join(" ")}`,
-      `A ${rInner} ${rInner} 0 0 0 ${p(a0, rInner).join(" ")}`,
-      "Z",
-    ].join(" ");
+  const pointerAngle = (e) => {
+    const r = svgRef.current.getBoundingClientRect();
+    return (Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180) / Math.PI;
   };
 
-  return (
-    <div className={`w-full ${className}`}>
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <ArrowBtn dir={-1} />
-        <div className="text-center">
-          <div className="text-xs uppercase tracking-[0.2em] text-zinc-500">Tonalidad</div>
-          <div className="text-3xl font-bold">{key} mayor</div>
-          <div className="text-sm text-zinc-500">Relativa: {relMinor}</div>
-        </div>
-        <ArrowBtn dir={1} />
-      </div>
+  useEffect(() => {
+    if (!dragging) return;
+    const move = (e) => {
+      const now = pointerAngle(e);
+      const delta = shortest(now - last.current);
+      last.current = now;
+      setAngle((a) => a + delta);
+    };
+    const up = () => {
+      setDragging(false);
+      const steps = Math.round(angle / STEP);
+      setAngle(steps * STEP);
+      onChange(((-steps % 12) + 12) % 12);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [dragging, angle, onChange]);
 
-      
+  const chords = DIATONIC[MAJORS[index]];
+  const show = (chord) => formatChord(chord, notation);
 
-
-      <div className="relative select-none">
-        <div className="absolute left-1/2 -translate-x-1/2 -top-6 z-10">
-          <div className="bg-white/95 border border-zinc-200 rounded-2xl shadow px-4 py-2 flex items-center gap-4">
-            <div className="text-center">
-              <div className="text-[10px] text-zinc-500">I</div>
-              <div className="text-xl font-semibold">{I}</div>
-            </div>
-            <div className="text-center">
-              <div className="text-[10px] text-zinc-500">IV</div>
-              <div className="text-xl font-semibold">{IV}</div>
-            </div>
-            <div className="text-center">
-              <div className="text-[10px] text-zinc-500">V</div>
-              <div className="text-xl font-semibold">{V}</div>
-            </div>
-            <div className="w-px h-8 bg-zinc-200" />
-            <div className="text-center">
-              <div className="text-[10px] text-zinc-500">Rel. menor</div>
-              <div className="text-xl font-semibold">{relMinor}</div>
-            </div>
-          </div>
-        </div>
-
-        <svg ref={ref} viewBox={`0 0 ${size} ${size}`} className="w-full drop-shadow-sm touch-none">
-  <defs>
-    <radialGradient id="bg">
-      <stop offset="0%" stopColor="#ffffff" />
-      <stop offset="100%" stopColor="#f7f7fb" />
-    </radialGradient>
-  </defs>
-
-  <circle cx={cx} cy={cy} r={outerR + 8} fill="url(#bg)" />
-
-  <motion.g
-    animate={{ rotate: angle }}
-    transition={{ type: "spring", stiffness: 80, damping: 15, mass: 0.6 }}
-  >
-    {/* Anillos */}
-    <circle cx={cx} cy={cy} r={outerR} fill="#ffffff" stroke="#e5e7eb" strokeWidth={2} />
-    <circle cx={cx} cy={cy} r={innerR} fill="#ffffff" stroke="#e5e7eb" strokeWidth={2} />
-    <circle cx={cx} cy={cy} r={minorInnerR} fill="#ffffff" stroke="#e5e7eb" strokeWidth={2} />
-
-    {MAJORS.map((note, i) => {
-      const a = i * stepDeg - 60;
-      const [x1, y1] = polar(cx, cy, innerR, a);
-      const [x2, y2] = polar(cx, cy, outerR, a);
-      const [ax1, ay1] = polar(cx, cy, outerR, a + stepDeg);
-      const [ai1, ai2] = polar(cx, cy, innerR, a + stepDeg);
-      const [tx, ty] = polar(cx, cy, labelR, a + stepDeg / 2);
-
-      const path = [
-        `M ${x1} ${y1}`,
-        `L ${x2} ${y2}`,
-        `A ${outerR} ${outerR} 0 0 1 ${ax1} ${ay1}`,
-        `L ${ai1} ${ai2}`,
-        `A ${innerR} ${innerR} 0 0 0 ${x1} ${y1}`,
-        "Z",
-      ].join(" ");
-
+  const badges = (degrees, radius, r, fontSize, color) =>
+    degrees.map(([label, chordIndex]) => {
+      const slot = label === "IV" || label === "ii" ? 0 : label === "I" || label === "vi" ? 1 : 2;
+      const [x, y] = polar(radius, TOP - STEP + STEP * (slot + 0.5));
       return (
-        <g key={note}>
-          <path d={path} fill="#fbfbfe" />
-          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#eef0f3" strokeWidth={1} />
-          <text x={tx} y={ty} textAnchor="middle" dominantBaseline="middle" fontSize={20} fontWeight={700} fill="#0f172a">
-            {note}
-          </text>
+        <g key={label}>
+          <circle cx={x} cy={y} r={r} fill={label === "I" ? color : "#0b0d14"} stroke={color} strokeWidth="1.5" />
+          <text x={x} y={y - 6} textAnchor="middle" fontSize="9" fontWeight="bold" fill={label === "I" ? "#0b0d14" : color}>{label}</text>
+          <text x={x} y={y + 10} textAnchor="middle" fontSize={fontSize} fontWeight="bold" fill={label === "I" ? "#0b0d14" : "#eef0f6"}>{show(chords[chordIndex])}</text>
         </g>
       );
-    })}
+    });
 
-    {RELATIVE_MINORS.map((note, i) => {
-      const a = i * stepDeg - 60;
-      const [tx, ty] = polar(cx, cy, (innerR + minorInnerR) / 2, a + stepDeg / 2);
-      return (
-        <text key={note} x={tx} y={ty} textAnchor="middle" dominantBaseline="middle" fontSize={14} fill="#374151">
-          {note}
-        </text>
-      );
-    })}
-  </motion.g>
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={`10 -2 440 452`}
+      className="w-full select-none touch-none cursor-grab active:cursor-grabbing"
+      role="img"
+      aria-label={`Círculo de quintas en ${show(MAJORS[index])} mayor`}
+      onPointerDown={(e) => {
+        last.current = pointerAngle(e);
+        setDragging(true);
+      }}
+    >
+      <circle cx={C} cy={C} r={OUTER} fill="#171b29" stroke="#2c3347" strokeWidth={2} />
+      <circle cx={C} cy={C} r={INNER} fill="#10131d" stroke="#2c3347" strokeWidth={2} />
+      <circle cx={C} cy={C} r={MINOR_INNER} fill="#0b0d14" stroke="#2c3347" strokeWidth={2} />
 
-  {/* Triángulo fijo apuntando al acorde I */}
-  <polygon
-    points={`${cx},${cy - outerR - 25} ${cx - 12},${cy - outerR - 5} ${cx + 12},${cy - outerR - 5}`}
-    fill="green"
-    stroke="black"
-    strokeWidth={1}
-    style={{ pointerEvents: 'none' }}
-  />
+      {/* Se mueve la posición de cada nota, así el texto queda siempre derecho */}
+      {MAJORS.map((note, i) => {
+        const a = TOP + i * STEP + shown;
+        const [x1, y1] = polar(INNER, a);
+        const [x2, y2] = polar(OUTER, a);
+        const [tx, ty] = polar((OUTER + INNER) / 2, a + STEP / 2);
+        const [mx, my] = polar((INNER + MINOR_INNER) / 2, a + STEP / 2);
+        return (
+          <g key={note}>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#262c3e" />
+            <text x={tx} y={ty} textAnchor="middle" dominantBaseline="central" fontSize={20} fontWeight={700} fill="#eef0f6">
+              {show(note)}
+            </text>
+            <text x={mx} y={my} textAnchor="middle" dominantBaseline="central" fontSize={13} fill="#8b93a9">
+              {show(MINORS[i])}
+            </text>
+          </g>
+        );
+      })}
 
+      {/* Visor fijo: IV - I - V arriba, ii - vi - iii abajo */}
+      <path d={arcPath(TOP - STEP, STEP * 3, INNER, OUTER)} fill="#e9b45a22" stroke="#e9b45a" strokeWidth={2} />
+      <path d={arcPath(TOP - STEP, STEP * 3, MINOR_INNER, INNER)} fill="#6fd3b81f" stroke="#6fd3b8" strokeWidth={2} />
+      {badges([["IV", 3], ["I", 0], ["V", 4]], (OUTER + INNER) / 2, 27, 15, "#e9b45a")}
+      {badges([["ii", 1], ["vi", 5], ["iii", 2]], (INNER + MINOR_INNER) / 2, 22, 12, "#6fd3b8")}
 
-          
+      <polygon points={`${C},${C - OUTER + 9} ${C - 10},${C - OUTER - 9} ${C + 10},${C - OUTER - 9}`} fill="#e9b45a" pointerEvents="none" />
 
-          {/* Visor IV–I–V */}
-          {(() => {
-            const SPAN = stepDeg * 3;
-            const dTop = ringWindowPath(-90, SPAN, innerR - 2, outerR + 2);
-            const majors = [
-              { label: "IV", chord: chords[3] },
-              { label: "I", chord: chords[0] },
-              { label: "V", chord: chords[4] },
-            ];
-            const positions = majors.map((item, i) => {
-              const angle = -90 + stepDeg * (i + 0.5);
-              const rad = (angle * Math.PI) / 180;
-              const x = Math.cos(rad) * ((innerR + outerR) / 2);
-              const y = Math.sin(rad) * ((innerR + outerR) / 2);
-              return { ...item, x, y };
-            });
-
-            return (
-              <>
-                <path d={dTop} fill="none" stroke="#c7cbd4" strokeWidth={3} />
-                <path d={dTop} fill="#8b5cf61a" />
-                {positions.map((p, i) => (
-                  <g key={i}>
-                    <circle cx={p.x} cy={p.y} r="18" fill="white" stroke="black" strokeWidth="1.5" />
-                    <text x={p.x} y={p.y - 5} textAnchor="middle" fontSize="10" fontWeight="bold" fill="red">{p.label}</text>
-                    <text x={p.x} y={p.y + 7} textAnchor="middle" fontSize="12" fontWeight="bold" fill="black">{p.chord}</text>
-                  </g>
-                ))}
-              </>
-            );
-          })()}
-
-          {/* Visor ii–vi–iii */}
-          {(() => {
-            const SPAN = stepDeg * 4;
-            const dMinor = ringWindowPath(-90, SPAN, minorInnerR - 2, innerR + 2);
-            const minors = [
-              { label: "ii", chord: chords[1] },
-              { label: "vi", chord: chords[5] },
-              { label: "iii", chord: chords[2] },
-            ];
-            const positions = minors.map((item, i) => {
-              const angle = -90 + stepDeg * (i + 0.5);
-              const rad = (angle * Math.PI) / 180;
-              const x = Math.cos(rad) * ((minorInnerR + innerR) / 2);
-              const y = Math.sin(rad) * ((minorInnerR + innerR) / 2);
-              return { ...item, x, y };
-            });
-
-            return (
-              <>
-                <path d={dMinor} fill="none" stroke="#c7cbd4" strokeWidth={3} />
-                <path d={dMinor} fill="#60a5fa1a" />
-                {positions.map((p, i) => (
-                  <g key={i}>
-                    <circle cx={p.x} cy={p.y} r="16" fill="white" stroke="black" strokeWidth="1.5" />
-                    <text x={p.x} y={p.y - 5} textAnchor="middle" fontSize="10" fontWeight="bold" fill="red">{p.label}</text>
-                    <text x={p.x} y={p.y + 7} textAnchor="middle" fontSize="11" fontWeight="bold" fill="black">{p.chord}</text>
-                  </g>
-                ))}
-              </>
-            );
-          })()}
-        </svg>
-      </div>
-
-      {/* Fila de acordes */}
-      <div className="mt-6 grid grid-cols-7 gap-2 text-center">
-        {DIATONIC_TRIADS.map((deg, i) => (
-          <div
-            key={deg}
-            className={[
-              "rounded-2xl border p-2 shadow-sm",
-              i === 0 || i === 3 || i === 4
-                ? "border-violet-200 bg-violet-50/60 text-violet-900"
-                : i === 1 || i === 2 || i === 5
-                ? "border-sky-200 bg-sky-50/60 text-sky-900"
-                : "border-zinc-200 bg-zinc-50 text-zinc-900",
-            ].join(" ")}
-          >
-            <div className="text-[11px] uppercase tracking-wide opacity-70 mb-1">{deg}</div>
-            <div className="text-lg font-semibold">{chords[i]}</div>
-          </div>
-        ))}
-      </div>
-
-      <p className="mt-4 text-sm text-zinc-500">
-        Consejo: rota el aro arrastrando con el mouse o el dedo. También puedes usar los botones para moverte en quintas (±30°).
-      </p>
-    </div>
+      <g textAnchor="middle" pointerEvents="none">
+        <text x={C} y={C - 6} fontSize="38" fill="#eef0f6" style={{ fontFamily: "var(--font-display)" }}>{show(MAJORS[index])}</text>
+        <text x={C} y={C + 17} fontSize="11" letterSpacing="3" fill="#e9b45a">MAYOR</text>
+        <text x={C} y={C + 37} fontSize="11" fill="#8b93a9">rel. {show(MINORS[index])}</text>
+      </g>
+    </svg>
   );
 }

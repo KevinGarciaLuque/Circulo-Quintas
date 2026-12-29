@@ -1,9 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import "bootstrap/dist/css/bootstrap.min.css";
 
 import './index.css'
 import App from './App.jsx'
+
+// Solo en la versión publicada: en desarrollo el service worker guardaría archivos viejos
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`));
+}
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
