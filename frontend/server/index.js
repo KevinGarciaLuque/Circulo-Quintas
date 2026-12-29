@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adminApi, firstAdmin } from "./admin.js";
+import { adminApi, currentUser, firstAdmin } from "./admin.js";
 import { openStore } from "./db.js";
 import { openUsers } from "./users.js";
 import { applyChange, hashKey, newId, newKey, newRoom, sameKey } from "./rooms.js";
@@ -105,7 +105,9 @@ async function api(req, res, path) {
     if (!users) return send(res, 503, { error: "Las cuentas no están disponibles sin base de datos" });
     return adminApi(req, res, path, { users, send, body, ip: clientIp(req) });
   }
-  if (!store) return send(res, 503, { error: "El ensayo en vivo no está disponible" });
+  if (!store || !users) return send(res, 503, { error: "El ensayo en vivo no está disponible" });
+  // Las salas son solo para usuarios registrados
+  if (!(await currentUser(users, req))) return send(res, 401, { error: "Inicia sesión" });
 
   if (path === "/api/rooms" && req.method === "POST") {
     if (tooMany(req) || (await store.count()) >= MAX_ROOMS) return send(res, 429, { error: "Demasiadas salas, intenta más tarde" });

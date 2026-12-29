@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LiveView from "./components/LiveView.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
+import AccessGate from "./components/AccessGate.jsx";
 import { createRoom, endRoom, publisher } from "./music/live.js";
 import CircleOfFifths from "./components/CircleOfFifths.jsx";
 import KeyPanel from "./components/KeyPanel.jsx";
@@ -37,7 +38,7 @@ function usePersisted(name, initial) {
 const roomInLink = () => window.location.hash.match(/^#sala=([\w-]+)$/)?.[1] ?? null;
 
 // Con un enlace de ensayo se abre solo la pantalla del músico; con #admin, el panel
-export default function App() {
+function Screens({ user, onLogout }) {
   const [room, setRoom] = useState(roomInLink);
   const [adminOpen, setAdminOpen] = useState(() => window.location.hash === "#admin");
   const [notation, setNotation] = usePersisted("cq.notation", "solfege");
@@ -49,11 +50,15 @@ export default function App() {
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  if (adminOpen) return <AdminPanel />;
-  return room ? <LiveView key={room} room={room} notation={notation} onNotation={setNotation} /> : <Studio notation={notation} setNotation={setNotation} />;
+  if (adminOpen) return <AdminPanel user={user} onLogout={onLogout} />;
+  return room ? <LiveView key={room} room={room} notation={notation} onNotation={setNotation} /> : <Studio notation={notation} setNotation={setNotation} user={user} onLogout={onLogout} />;
 }
 
-function Studio({ notation, setNotation }) {
+export default function App() {
+  return <AccessGate>{(user, logout) => <Screens user={user} onLogout={logout} />}</AccessGate>;
+}
+
+function Studio({ notation, setNotation, user, onLogout }) {
   const [index, setIndex] = usePersisted("cq.index", 0);
   const [instrument, setInstrument] = usePersisted("cq.instrument", "piano");
   const [songs, setSongs] = usePersisted("cq.songs", []);
@@ -230,7 +235,11 @@ function Studio({ notation, setNotation }) {
 
       <footer className="px-4 text-center text-xs text-mute">
         Sonidos: FluidR3_GM, licencia <a className="underline" href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
-        {" · "}<a className="underline" href="#admin">Administración</a>
+        <div className="mt-1">
+          {user.name}{" · "}
+          <a className="underline" href="#admin">{user.role === "superadmin" ? "Administración" : "Mi cuenta"}</a>{" · "}
+          <button className="underline" onClick={onLogout}>Cerrar sesión</button>
+        </div>
       </footer>
 
       {stage && (

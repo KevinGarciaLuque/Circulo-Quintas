@@ -1,43 +1,11 @@
 import { useEffect, useState } from "react";
+import Field from "./Field.jsx";
+import { api } from "../music/account.js";
 
 const ROLE_NAMES = { superadmin: "Super admin", director: "Director", musico: "Músico" };
 const EMPTY = { id: null, name: "", email: "", role: "musico", active: true, password: "" };
 
-async function api(path, method = "GET", data) {
-  const res = await fetch(`/api/${path}`, {
-    method,
-    headers: method === "GET" ? undefined : { "Content-Type": "application/json" },
-    body: data && JSON.stringify(data),
-  });
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(result.error ?? "No se pudo conectar con el servidor"), { status: res.status });
-  return result;
-}
-
 const date = (value) => (value ? new Date(value).toLocaleDateString("es", { day: "2-digit", month: "short", year: "numeric" }) : "nunca");
-
-function Field({ label, ...props }) {
-  return (
-    <label className="block space-y-1 text-sm">
-      <span className="text-mute">{label}</span>
-      <input className="field" {...props} />
-    </label>
-  );
-}
-
-function Login({ onLogin, error }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  return (
-    <form className="card mx-auto w-full max-w-sm space-y-3" onSubmit={(e) => { e.preventDefault(); onLogin({ email, password }); }}>
-      <h2 className="title">Iniciar sesión</h2>
-      <Field label="Correo" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-      <Field label="Contraseña" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      <button className="btn btn-on w-full justify-center">Entrar</button>
-      {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
-    </form>
-  );
-}
 
 function UserForm({ user, isMe, onSave, onCancel }) {
   const [data, setData] = useState(user);
@@ -80,15 +48,14 @@ function PasswordForm({ onSave, onCancel }) {
   );
 }
 
-export default function AdminPanel() {
-  const [me, setMe] = useState(undefined); // undefined: comprobando; null: sin sesión
+export default function AdminPanel({ user: me, onLogout }) {
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(null);
   const [changing, setChanging] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const admin = me?.role === "superadmin";
+  const admin = me.role === "superadmin";
 
   // Ejecuta una acción mostrando su error; si la sesión venció, vuelve a la entrada
   const attempt = async (action, done = "") => {
@@ -98,31 +65,16 @@ export default function AdminPanel() {
       await action();
       setMessage(done);
     } catch (e) {
-      if (e.status === 401) setMe(null);
+      if (e.status === 401) onLogout();
       setError(e.message);
     }
   };
   const reload = async () => setUsers(await api("users"));
 
   useEffect(() => {
-    api("auth/me").then(({ user }) => setMe(user), (e) => {
-      setError(e.message);
-      setMe(null);
-    });
-  }, []);
-
-  useEffect(() => {
     if (admin) api("users").then(setUsers, (e) => setError(e.message));
   }, [admin]);
 
-  const login = (data) => attempt(async () => setMe(await api("auth/login", "POST", data)));
-  const logout = () => attempt(async () => {
-    await api("auth/logout", "POST");
-    setMe(null);
-    setUsers([]);
-    setEditing(null);
-    setChanging(false);
-  });
   const save = (data) => attempt(async () => {
     const { id, name, email, role, password } = data;
     await api(id ? `users/${id}` : "users", id ? "PUT" : "POST", { name, email, role, ...(password && { password }) });
@@ -147,16 +99,13 @@ export default function AdminPanel() {
           <h1 className="font-display text-lg sm:text-xl">Administración</h1>
           <div className="flex flex-wrap gap-2">
             <a className="btn" href="#">Ir a la app</a>
-            {me && <button className="btn" onClick={() => { setChanging(true); setEditing(null); }}>Mi contraseña</button>}
-            {me && <button className="btn" onClick={logout}>Salir</button>}
+            <button className="btn" onClick={() => { setChanging(true); setEditing(null); }}>Mi contraseña</button>
+            <button className="btn" onClick={onLogout}>Salir</button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl space-y-4 p-3 sm:p-4">
-        {me === undefined && <p className="text-center text-mute">Comprobando la sesión…</p>}
-        {me === null && <Login onLogin={login} error={error} />}
-        {me && (
           <>
             <p className="text-sm text-mute">{me.name} · {ROLE_NAMES[me.role]}</p>
             {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
@@ -208,7 +157,6 @@ export default function AdminPanel() {
               </div>
             )}
           </>
-        )}
       </main>
     </div>
   );

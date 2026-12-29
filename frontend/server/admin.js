@@ -25,6 +25,12 @@ export async function firstAdmin(users, { ADMIN_EMAIL, ADMIN_PASSWORD }) {
   console.log(`Super admin creado: ${user.email}`);
 }
 
+// Quien hace la petición, o nada si no ha entrado
+export async function currentUser(users, req) {
+  const token = readCookie(req.headers.cookie, COOKIE);
+  return token ? users.session(hashToken(token)) : null;
+}
+
 const duplicated = (error) => {
   throw error.code === "ER_DUP_ENTRY" ? invalid("Ya existe un usuario con ese correo", 409) : error;
 };
