@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import usePersisted from "./usePersisted.js";
 import useWakeLock from "./useWakeLock.js";
+import Headstock from "./Headstock.jsx";
+import TunerGraph from "./TunerGraph.jsx";
 import { audioContext } from "../music/audio.js";
 import { formatChord } from "../music/theory.js";
 import { IN_TUNE, TUNINGS, createTracker, detectString, noteHz, parseNote, readString } from "../music/tuner.js";
@@ -62,24 +64,6 @@ async function listen(onPitch, target) {
     source.disconnect();
     stream.getTracks().forEach((track) => track.stop());
   };
-}
-
-// Grados de la aguja: cerca del centro se mueve más, para ver las diferencias pequeñas
-const angle = (cents) => Math.sign(cents) * (Math.min(50, Math.abs(cents)) / 50) ** 0.65 * 60;
-
-function Needle({ cents, active, inTune }) {
-  const color = !active ? "var(--color-mute)" : inTune ? "var(--color-mint)" : "var(--color-gold)";
-  return (
-    <svg viewBox="0 0 240 140" className="mx-auto w-full max-w-sm" aria-hidden="true">
-      {[-50, -30, -20, -10, -5, 0, 5, 10, 20, 30, 50].map((mark) => (
-        <line key={mark} x1="120" y1="18" x2="120" y2={mark === 0 ? 36 : 28} transform={`rotate(${angle(mark)} 120 128)`} stroke={mark === 0 ? "var(--color-mint)" : "var(--color-mute)"} strokeWidth={mark === 0 ? 4 : 2} strokeLinecap="round" />
-      ))}
-      <text x="18" y="96" fill="var(--color-mute)" fontSize="18">♭</text>
-      <text x="212" y="96" fill="var(--color-mute)" fontSize="18">♯</text>
-      <line x1="120" y1="128" x2="120" y2="30" stroke={color} strokeWidth="4" strokeLinecap="round" style={{ transform: `rotate(${angle(cents)}deg)`, transformOrigin: "120px 128px", transition: "transform 120ms linear" }} />
-      <circle cx="120" cy="128" r="8" fill={color} />
-    </svg>
-  );
 }
 
 // Bandas que corren hacia la derecha si la cuerda está alta y hacia la
@@ -218,6 +202,13 @@ export default function Tuner({ notation }) {
     setReading(null);
     tone.current = playTone(noteHz(parseNote(tuning.strings[i]).midi, a4));
   };
+  const choose = (i) => {
+    setChosen(i);
+    steady.current = 0;
+    tuned.current = null;
+    tracker.current.reset();
+    setReading(null);
+  };
   const changeTuning = (id) => {
     setTuningId(id);
     setChosen(null);
@@ -236,54 +227,48 @@ export default function Tuner({ notation }) {
     : inTune ? "¡Afinada!" : cents < 0 ? "Está baja: aprieta la cuerda" : "Está alta: afloja la cuerda";
 
   return (
-    <div className="card space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="title">Afinador</h2>
-        <select className="field !w-auto max-w-full" aria-label="Afinación" value={tuning.id} onChange={(e) => changeTuning(e.target.value)}>
+    <div className="card space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="sr-only">Afinador</h2>
+        <select className="field !w-auto min-w-0 flex-1" aria-label="Afinación" value={tuning.id} onChange={(e) => changeTuning(e.target.value)}>
           {TUNINGS.map((t) => (
             <option key={t.id} value={t.id}>{t.name}</option>
           ))}
         </select>
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-semibold">
+          Auto
+          <input type="checkbox" role="switch" className="switch" checked={chosen === null} onChange={(e) => choose(e.target.checked ? null : (index ?? 0))} />
+        </label>
       </div>
 
-      <div className={`rounded-3xl border p-3 text-center transition ${inTune ? "border-mint bg-mint/10" : "border-line bg-night/60"}`}>
-        <Needle cents={found?.cents ?? 0} active={Boolean(reading?.active)} inTune={inTune} />
-        <div className={`font-display text-6xl leading-tight ${inTune ? "text-mint" : reading?.active ? "text-ink" : "text-mute"}`}>
-          {target ? label(target) : "–"}
-          {target && <sub className="text-xl">{target.octave}</sub>}
-        </div>
+      <div className={`rounded-3xl border p-2 text-center transition ${inTune ? "border-mint bg-mint/10" : "border-line bg-night/60"}`}>
+        <TunerGraph cents={found?.cents ?? 0} active={Boolean(reading?.active)} inTune={inTune} />
         {strobe && <Strobe cents={found?.cents ?? 0} active={Boolean(reading?.active)} inTune={inTune} />}
+        <div className={`font-display text-4xl leading-tight ${inTune ? "text-mint" : reading?.active ? "text-ink" : "text-mute"}`}>
+          {target ? label(target) : "–"}
+          {target && <sub className="text-lg">{target.octave}</sub>}
+        </div>
         <p className="text-sm text-mute tabular-nums">
-          {reading ? `${reading.hz.toFixed(1)} Hz${strobe ? "" : ` · ${cents > 0 ? "+" : ""}${cents} cents`}` : target ? `${noteHz(target.midi, a4).toFixed(1)} Hz` : " "}
+          {reading ? `${reading.hz.toFixed(1)} Hz${strobe ? "" : ` · ${cents > 0 ? "+" : ""}${cents} cents`}` : target ? `${noteHz(target.midi, a4).toFixed(1)} Hz` : "\u00a0"}
         </p>
-        <p className={`mt-1 min-h-6 font-semibold ${inTune ? "text-mint" : "text-gold"}`} role="status">{advice}</p>
+        <p className={`min-h-6 font-semibold ${inTune ? "text-mint" : "text-gold"}`} role="status">{advice}</p>
       </div>
 
-      <button className={`btn w-full ${on ? "" : "btn-on"}`} onClick={on ? halt : start}>
-        {on ? "Detener micrófono" : "Activar micrófono"}
-      </button>
+      {!on && (
+        <button className="btn btn-on w-full" onClick={start}>Activar micrófono</button>
+      )}
       {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-mute">Toca una cuerda para escuchar su nota</p>
-          <button className={`btn !px-3 ${chosen === null ? "btn-on" : ""}`} aria-pressed={chosen === null} onClick={() => setChosen(null)}>Auto</button>
+      <Headstock strings={tuning.strings.map((string) => { const note = parseNote(string); return { id: string, label: label(note), octave: note.octave }; })} active={index ?? null} done={done} inTune={inTune} chosen={chosen} onString={reference} />
+      <p className="text-center text-xs text-mute">
+        {chosen !== null && target ? `Escuchando solo la cuerda ${label(target)}${target.octave}. Activa Auto para reconocer cualquiera.` : "Toca una cuerda para escuchar su nota"}
+      </p>
+      {(on || done.length > 0) && (
+        <div className="flex justify-center gap-2">
+          {done.length > 0 && <button className="btn !px-6" onClick={() => setDone([])}>Reiniciar</button>}
+          {on && <button className="btn !px-4" onClick={halt}>Detener micrófono</button>}
         </div>
-        {chosen !== null && target && (
-          <p className="text-xs text-gold">Escuchando solo la cuerda {label(target)}{target.octave}. Toca Auto para reconocer cualquiera.</p>
-        )}
-        <div className={`grid gap-1.5 ${tuning.strings.length === 4 ? "grid-cols-4" : "grid-cols-6"}`}>
-          {tuning.strings.map((string, i) => {
-            const note = parseNote(string);
-            return (
-              <button key={string} className={`btn min-w-0 flex-col !gap-0 !rounded-2xl !px-1 py-2 ${index === i ? "!border-gold" : ""} ${done.includes(i) ? "!bg-mint/20" : ""}`} aria-pressed={chosen === i} aria-label={`Cuerda ${label(note)}${note.octave}${done.includes(i) ? ", afinada" : ""}`} onClick={() => reference(i)}>
-                <span className="text-base font-bold">{label(note)}</span>
-                <span className={`text-xs ${done.includes(i) ? "text-mint" : "text-mute"}`}>{done.includes(i) ? "✓" : note.octave}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       <label className="flex cursor-pointer items-center gap-2 border-t border-line pt-3 text-sm text-mute">
         <input type="checkbox" className="h-4 w-4 accent-gold" checked={strobe} onChange={(e) => setStrobe(e.target.checked)} />

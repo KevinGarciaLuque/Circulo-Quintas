@@ -1,5 +1,5 @@
 // Permite usar la app sin internet
-const CACHE = "quintas-v5";
+const CACHE = "quintas-v6";
 const DRUMS = ["kick", "snare", "stick", "hat", "crash", "guiroLong", "guiroShort", "congaHigh", "congaLow", "kick808", "kickUrban", "clap", "snareUrban", "hatUrban", "hatOpen"];
 const SAMPLES = [
   ...Array.from({ length: 17 }, (_, i) => `/samples/piano/${36 + i * 3}.mp3`),
@@ -14,7 +14,7 @@ self.addEventListener("install", (event) => {
       // Los archivos compilados cambian de nombre en cada versión: se leen de la página
       const html = await (await fetch("/", { cache: "reload" })).text();
       const assets = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]);
-      await cache.addAll(["/", ...assets, ...SAMPLES]);
+      await cache.addAll(["/", ...assets, ...SAMPLES, "/afinador/guitarra.webp", "/afinador/ukelele.webp"]);
       await self.skipWaiting();
     })()
   );
