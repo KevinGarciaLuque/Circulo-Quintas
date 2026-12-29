@@ -163,7 +163,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
 
   return (
     <div className="min-h-screen pb-24 md:pb-6">
-      <header className="sticky top-0 z-20 border-b border-line bg-night/80 backdrop-blur">
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-night/80 backdrop-blur">
         <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-full border-2 border-gold font-display text-gold">5</span>

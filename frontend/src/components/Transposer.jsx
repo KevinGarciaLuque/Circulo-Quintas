@@ -82,7 +82,7 @@ export default function Transposer({ song, onChange, index, onSave, canSave = tr
           <div className="flex flex-wrap gap-2">
             {canSave && <button className="btn btn-on" onClick={onSave} disabled={!title.trim()}>Guardar en repertorio</button>}
             <button className="btn" onClick={onStage}>Modo escenario</button>
-            <button className="btn" onClick={onPrint}>PDF</button>
+            <button className="btn web-only" onClick={onPrint}>PDF</button>
             <button className="btn" onClick={() => navigator.clipboard?.writeText(result)}>Copiar</button>
           </div>
           {!canSave && <p className="text-xs text-mute">Solo el director guarda canciones en la banda.</p>}

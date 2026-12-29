@@ -1,0 +1,17 @@
+{
+  "appId": "com.circuloquintas.app",
+  "appName": "Círculo de Quintas",
+  "webDir": "dist",
+  "backgroundColor": "#0b0d14",
+  "server": {
+    "url": "https://circulo-quintas.up.railway.app"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  },
+  "android": {
+    "resolveServiceWorkerRequests": false
+  }
+}

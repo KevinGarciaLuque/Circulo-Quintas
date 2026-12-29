@@ -1,5 +1,10 @@
+import { isNative, shareFile } from "./native.js";
+
 export function download(data, name, type) {
-  const url = URL.createObjectURL(new Blob([data], { type }));
+  const blob = new Blob([data], { type });
+  // Cerrar el menú de compartir sin elegir nada no es un error
+  if (isNative) return void shareFile(blob, name).catch((error) => console.warn(error.message));
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

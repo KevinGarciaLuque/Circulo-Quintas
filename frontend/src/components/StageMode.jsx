@@ -104,7 +104,7 @@ export default function StageMode({ songs, start, instrument: usualInstrument, n
   const changeBpm = (value) => change({ bpm: value });
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-night" role="dialog" aria-modal="true" aria-label="Modo escenario">
+    <div className="safe-top fixed inset-0 z-50 flex flex-col bg-night" data-closable role="dialog" aria-modal="true" aria-label="Modo escenario">
       <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
         <div className="min-w-0">
           <div className="title truncate">{song.title || "Canción"}</div>
@@ -182,7 +182,7 @@ export default function StageMode({ songs, start, instrument: usualInstrument, n
         <button className="btn" onClick={() => changeBpm(Math.max(40, bpm - 2))} aria-label="Más lento">−</button>
         <span className="w-16 text-center tabular-nums">{bpm} BPM</span>
         <button className="btn" onClick={() => changeBpm(Math.min(220, bpm + 2))} aria-label="Más rápido">+</button>
-        <button className="btn" onClick={() => onPrint(songs)}>PDF</button>
+        <button className="btn web-only" onClick={() => onPrint(songs)}>PDF</button>
         {songs.length > 1 && (
           <button className="btn" onClick={() => go(1)} disabled={position === songs.length - 1} aria-label="Canción siguiente"><Right /></button>
         )}

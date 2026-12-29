@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ROLE_NAMES, initials } from "../music/roles.js";
+import { canPrompt, install, needsSteps, subscribe } from "../music/install.js";
+import { isNative } from "../music/native.js";
 
 const item = "block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-raised";
 
 export default function UserMenu({ user, onLogout }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
+  const installable = useSyncExternalStore(subscribe, canPrompt);
+  const [steps, setSteps] = useState(false);
 
   // Se cierra al tocar fuera o con Escape
   useEffect(() => {
@@ -31,7 +35,7 @@ export default function UserMenu({ user, onLogout }) {
         <span aria-hidden="true" className="hidden text-xs text-mute xl:inline">▾</span>
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-60 rounded-2xl border border-line bg-panel p-2 shadow-2xl">
+        <div data-closable className="absolute right-0 z-30 mt-2 w-60 rounded-2xl border border-line bg-panel p-2 shadow-2xl">
           <div className="border-b border-line px-3 pb-2">
             <div className="truncate font-semibold">{user.name}</div>
             <div className="truncate text-xs text-mute">{user.email}</div>
@@ -39,6 +43,13 @@ export default function UserMenu({ user, onLogout }) {
           </div>
           <a className={item} href="#perfil">Mi perfil</a>
           {user.role === "superadmin" && <a className={item} href="#admin">Administración</a>}
+          {!isNative && installable && <button className={item} onClick={install}>Instalar en este equipo</button>}
+          {!isNative && !installable && needsSteps() && (
+            <>
+              <button className={item} aria-expanded={steps} onClick={() => setSteps(!steps)}>Instalar en el iPhone</button>
+              {steps && <p className="px-3 pb-2 text-xs text-mute">En Safari toca Compartir y luego «Añadir a pantalla de inicio».</p>}
+            </>
+          )}
           <button className={`${item} cursor-pointer text-red-400`} onClick={onLogout}>Cerrar sesión</button>
         </div>
       )}

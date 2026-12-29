@@ -34,6 +34,15 @@
   display: none;
 }
 
+/* Barra de estado del teléfono, cuando la app ocupa toda la pantalla */
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+/* Lo que solo funciona en el navegador */
+.native .web-only {
+  display: none;
+}
+
 @media print {
   body {
     background: #fff;

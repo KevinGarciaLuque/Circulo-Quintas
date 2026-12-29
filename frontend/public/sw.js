@@ -1,5 +1,5 @@
 // Permite usar la app sin internet
-const CACHE = "quintas-v4";
+const CACHE = "quintas-v5";
 const DRUMS = ["kick", "snare", "stick", "hat", "crash", "guiroLong", "guiroShort", "congaHigh", "congaLow", "kick808", "kickUrban", "clap", "snareUrban", "hatUrban", "hatOpen"];
 const SAMPLES = [
   ...Array.from({ length: 17 }, (_, i) => `/samples/piano/${36 + i * 3}.mp3`),
@@ -35,6 +35,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
   // El ensayo en vivo nunca se guarda: siempre va al servidor
   if (new URL(request.url).pathname.startsWith("/api/")) return;
+  const { pathname } = new URL(request.url);
+  if (request.mode === "navigate" && pathname !== "/") return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);

@@ -3,6 +3,7 @@ import { renderSong, setlistText } from "../music/song.js";
 import { cleanSongs, pack } from "../music/library.js";
 import { formatChord } from "../music/theory.js";
 import { download } from "../music/files.js";
+import { isNative } from "../music/native.js";
 import { FREE, showDate } from "../music/plan.js";
 
 // Un enlace a localhost no le abre a nadie más
@@ -27,6 +28,11 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
   const link = async () => `${window.location.origin}${window.location.pathname}#lista=${await pack(list)}`;
 
   const share = async () => {
+    // En la app el enlace externo abre WhatsApp directamente
+    if (isNative) {
+      window.location.href = `https://wa.me/?text=${encodeURIComponent(setlistText(list, notation, isPublic ? await link() : ""))}`;
+      return;
+    }
     // La ventana se abre antes de esperar, para que el navegador no la bloquee
     const tab = window.open("", "_blank");
     const text = setlistText(list, notation, isPublic ? await link() : "");
@@ -128,7 +134,7 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
             <button className="btn btn-on" onClick={() => onStage(list, 0)}>Modo escenario</button>
             <button className="btn" onClick={share}>Enviar por WhatsApp</button>
             <button className="btn" onClick={copy}>Copiar enlace</button>
-            <button className="btn" onClick={() => onPrint(list)}>PDF</button>
+            <button className="btn web-only" onClick={() => onPrint(list)}>PDF</button>
           </div>
         )}
         {needsPlan && list.length > 0 && !session && (
