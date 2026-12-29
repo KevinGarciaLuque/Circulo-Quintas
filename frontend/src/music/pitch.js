@@ -7,13 +7,13 @@ export const midiName = (midi) => NAMES[midi % 12];
 export const midiOctave = (midi) => Math.floor(midi / 12) - 1;
 
 // Frecuencia fundamental (método YIN) para voz entre 60 y 1100 Hz; null si no hay un tono claro
-export function detectPitch(samples, sampleRate) {
+export function detectPitch(samples, sampleRate, quiet = 0.01) {
   const minLag = Math.floor(sampleRate / 1100);
   const maxLag = Math.ceil(sampleRate / 60);
   const size = samples.length - maxLag;
   let energy = 0;
   for (let i = 0; i < size; i++) energy += samples[i] * samples[i];
-  if (Math.sqrt(energy / size) < 0.01) return null; // silencio
+  if (Math.sqrt(energy / size) < quiet) return null; // silencio
 
   const diff = new Float32Array(maxLag + 1);
   let sum = 0;
