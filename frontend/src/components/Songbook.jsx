@@ -3,11 +3,12 @@ import { renderSong, setlistText } from "../music/song.js";
 import { cleanSongs, pack } from "../music/library.js";
 import { formatChord } from "../music/theory.js";
 import { download } from "../music/files.js";
+import { FREE, showDate } from "../music/plan.js";
 
 // Un enlace a localhost no le abre a nadie más
 const isPublic = !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 
-export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, onImport, onStage, onPrint, notation, session, onStartSession, onEndSession, library, canLead }) {
+export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, onImport, onStage, onPrint, notation, session, onStartSession, onEndSession, library, canLead, needsPlan }) {
   const { band, bands, canEdit, localSongs } = library;
   const [message, setMessage] = useState("");
   const file = useRef(null);
@@ -93,6 +94,11 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
             ) : (
               <div className="title truncate">{band?.name}</div>
             )}
+            {band && canEdit && (
+              <div className="text-xs text-mute">
+                {band.active ? `Plan activo hasta el ${showDate(band.paidUntil)}` : `Plan gratis · ${songs.length} de ${FREE.songs} canciones`}
+              </div>
+            )}
           </div>
           {!canEdit && <p className="text-sm text-mute">El director mantiene las canciones y la lista.</p>}
           {missing.length > 0 && (
@@ -125,7 +131,10 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
             <button className="btn" onClick={() => onPrint(list)}>PDF</button>
           </div>
         )}
-        {canLead && (list.length > 0 || session) && (
+        {needsPlan && list.length > 0 && !session && (
+          <p className="border-t border-line pt-3 text-sm text-mute">El ensayo en vivo es parte del plan pagado. Pide al administrador activarlo para tu banda.</p>
+        )}
+        {(canLead || session) && (list.length > 0 || session) && (
           <div className="space-y-2 border-t border-line pt-3">
             <h3 className="font-semibold">Ensayo en vivo</h3>
             {!session ? (

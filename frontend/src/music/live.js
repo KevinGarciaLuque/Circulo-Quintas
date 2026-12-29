@@ -8,7 +8,7 @@ async function request(path, options) {
 
 const headers = (key) => ({ "Content-Type": "application/json", ...(key && { "x-leader-key": key }) });
 
-export const createRoom = (songs) => request("/api/rooms", { method: "POST", headers: headers(), body: JSON.stringify({ songs }) });
+export const createRoom = (songs, band) => request("/api/rooms", { method: "POST", headers: headers(), body: JSON.stringify({ songs, band }) });
 
 export const endRoom = ({ id, key }) => request(`/api/rooms/${id}`, { method: "DELETE", headers: headers(key) });
 

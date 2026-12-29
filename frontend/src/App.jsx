@@ -129,7 +129,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
   }, [publish, liveList]);
 
   const startSession = async () => {
-    const { id, key, lan } = await createRoom(liveList);
+    const { id, key, lan } = await createRoom(liveList, library.band?.id);
     setSession({ id, key, base: lan ?? window.location.origin });
   };
   const endSession = async () => {
@@ -219,7 +219,8 @@ function Studio({ notation, setNotation, user, onLogout }) {
               onSetlist={(ids) => quiet(library.setSetlist(ids))}
               onImport={(incoming) => library.importSongs(incoming)}
               library={library}
-              canLead={user.role !== "musico"}
+              canLead={user.role === "superadmin" || (user.role === "director" && Boolean(library.band?.active))}
+              needsPlan={user.role === "director" && !library.band?.active}
               onStage={openStage}
               session={session}
               onStartSession={startSession}

@@ -122,7 +122,13 @@ async function api(req, res, path) {
   if (path === "/api/rooms" && req.method === "POST") {
     if (!canEdit(me)) return send(res, 403, { error: "Solo el director inicia ensayos" });
     if (tooMany(req) || (await store.count()) >= MAX_ROOMS) return send(res, 429, { error: "Demasiadas salas, intenta más tarde" });
-    const room = newRoom((await body(req)).songs);
+    const data = await body(req);
+    // El ensayo en vivo es parte del plan pagado de la banda
+    const bandId = Number(data.band) || 0;
+    if (me.role !== "superadmin" && !(bandId && (await bands.isMember(bandId, me.id)) && (await bands.active(bandId)))) {
+      return send(res, 402, { error: "El ensayo en vivo es parte del plan pagado de la banda" });
+    }
+    const room = newRoom(data.songs);
     const id = newId();
     const key = newKey();
     room.keyHash = hashKey(key);

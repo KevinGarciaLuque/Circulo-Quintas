@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "../music/account.js";
 import { ROLE_NAMES } from "../music/roles.js";
+import { FREE, showDate } from "../music/plan.js";
+import Plan from "./Plan.jsx";
 
 // Bandas y sus miembros, dentro del panel de administración
 export default function Bands({ users, attempt }) {
   const [bands, setBands] = useState([]);
   const [name, setName] = useState("");
-  const [open, setOpen] = useState(null); // banda cuyos miembros se están editando
+  const [open, setOpen] = useState(null); // { id, view }: banda y sección abiertas
+  const shows = (band, view) => open?.id === band.id && open.view === view;
+  const show = (band, view) => setOpen(shows(band, view) ? null : { id: band.id, view });
 
   const reload = async () => setBands(await api("bands/all"));
   useEffect(() => {
@@ -52,14 +56,21 @@ export default function Bands({ users, attempt }) {
               <div className="min-w-0">
                 <div className="truncate font-semibold">{band.name}</div>
                 <div className="text-sm text-mute">{band.members.length} miembros</div>
+                <div className="text-xs">
+                  {band.active ? <span className="text-mint">Plan activo hasta el {showDate(band.paidUntil)}</span>
+                    : <span className="text-mute">{band.paidUntil ? `Venció el ${showDate(band.paidUntil)}` : "Plan gratis"}</span>}
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button className="btn !px-3" aria-expanded={open === band.id} onClick={() => setOpen(open === band.id ? null : band.id)}>Miembros</button>
+                <button className="btn !px-3" aria-expanded={shows(band, "members")} onClick={() => show(band, "members")}>Miembros</button>
+                <button className="btn !px-3" aria-expanded={shows(band, "plan")} onClick={() => show(band, "plan")}>Plan</button>
                 <button className="btn !px-3" onClick={() => rename(band)}>Renombrar</button>
                 <button className="btn !px-3" onClick={() => remove(band)}>Borrar</button>
               </div>
             </div>
-            {open === band.id && (
+            {shows(band, "plan") && <Plan band={band} change={change} />}
+            {shows(band, "members") && !band.active && <p className="text-xs text-mute">El plan gratis admite {FREE.members} miembros, sin contar al super admin.</p>}
+            {shows(band, "members") && (
               <ul className="grid gap-1 sm:grid-cols-2">
                 {users.map((user) => (
                   <li key={user.id}>
