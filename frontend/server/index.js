@@ -5,7 +5,9 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { adminApi, firstAdmin } from "./admin.js";
 import { openStore } from "./db.js";
+import { openUsers } from "./users.js";
 import { applyChange, hashKey, newId, newKey, newRoom, sameKey } from "./rooms.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -28,12 +30,15 @@ try {
 
 // Sin base de datos la aplicación funciona igual; solo falta el ensayo en vivo
 let store = null;
+let users = null;
 if (process.env.MYSQL_URL) {
   try {
     store = await openStore(process.env.MYSQL_URL);
     await store.clean();
     setInterval(() => store.clean().catch((e) => console.error(e.message)), 86_400_000).unref();
     console.log("Base de datos conectada");
+    users = await openUsers(store.pool);
+    await firstAdmin(users, process.env).catch((error) => console.error(`No se creó el super admin: ${error.message}`));
   } catch (error) {
     console.error(`No se pudo conectar con MySQL: ${error.message}`);
   }
@@ -84,8 +89,10 @@ function lanAddress(req) {
   return found ? `http://${found.address}:${PORT}` : null;
 }
 
+const clientIp = (req) => String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",").pop().trim();
+
 function tooMany(req) {
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",").pop().trim();
+  const ip = clientIp(req);
   const hour = Date.now() - 3_600_000;
   const recent = (created.get(ip) ?? []).filter((t) => t > hour);
   if (recent.length >= ROOMS_PER_HOUR) return true;
@@ -94,6 +101,10 @@ function tooMany(req) {
 }
 
 async function api(req, res, path) {
+  if (/^\/api\/(auth|users)(\/|$)/.test(path)) {
+    if (!users) return send(res, 503, { error: "Las cuentas no están disponibles sin base de datos" });
+    return adminApi(req, res, path, { users, send, body, ip: clientIp(req) });
+  }
   if (!store) return send(res, 503, { error: "El ensayo en vivo no está disponible" });
 
   if (path === "/api/rooms" && req.method === "POST") {

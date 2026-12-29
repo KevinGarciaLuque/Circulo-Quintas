@@ -128,7 +128,7 @@ export default function StageMode({ songs, start, instrument: usualInstrument, n
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2 border-t border-line px-3 py-2 text-sm">
+      <div className={`flex flex-wrap items-center justify-center gap-2 border-t border-line px-3 py-2 text-sm ${follow.mode === "mark" ? "" : "max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto max-sm:*:shrink-0"}`}>
         {follow.mode === "mark" ? (
           <>
             <button className="btn btn-on !px-10 !py-3 text-base" onClick={follow.tap} autoFocus>
@@ -160,7 +160,7 @@ export default function StageMode({ songs, start, instrument: usualInstrument, n
         )}
       </div>
 
-      <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-line px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm">
+      <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-line px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto max-sm:*:shrink-0">
         {songs.length > 1 && (
           <button className="btn" onClick={() => go(-1)} disabled={position === 0} aria-label="Canción anterior"><Left /></button>
         )}

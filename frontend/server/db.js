@@ -27,6 +27,7 @@ export async function openStore(url) {
   ) CHARACTER SET utf8mb4`);
 
   return {
+    pool,
     async create(id, keyHash, { songs, live }) {
       await pool.query("INSERT INTO rooms (id, key_hash, songs, live) VALUES (?, ?, ?, ?)", [id, keyHash, JSON.stringify(songs), JSON.stringify(live)]);
     },

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LiveView from "./components/LiveView.jsx";
+import AdminPanel from "./components/AdminPanel.jsx";
 import { createRoom, endRoom, publisher } from "./music/live.js";
 import CircleOfFifths from "./components/CircleOfFifths.jsx";
 import KeyPanel from "./components/KeyPanel.jsx";
@@ -35,15 +36,20 @@ function usePersisted(name, initial) {
 
 const roomInLink = () => window.location.hash.match(/^#sala=([\w-]+)$/)?.[1] ?? null;
 
-// Con un enlace de ensayo se abre solo la pantalla del músico
+// Con un enlace de ensayo se abre solo la pantalla del músico; con #admin, el panel
 export default function App() {
   const [room, setRoom] = useState(roomInLink);
+  const [adminOpen, setAdminOpen] = useState(() => window.location.hash === "#admin");
   const [notation, setNotation] = usePersisted("cq.notation", "solfege");
   useEffect(() => {
-    const read = () => setRoom(roomInLink());
+    const read = () => {
+      setRoom(roomInLink());
+      setAdminOpen(window.location.hash === "#admin");
+    };
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
+  if (adminOpen) return <AdminPanel />;
   return room ? <LiveView key={room} room={room} notation={notation} onNotation={setNotation} /> : <Studio notation={notation} setNotation={setNotation} />;
 }
 
@@ -161,7 +167,7 @@ function Studio({ notation, setNotation }) {
             <span className="hidden size-9 shrink-0 place-items-center min-[420px]:grid rounded-full border-2 border-gold font-display text-gold">5</span>
             <h1 className="whitespace-nowrap font-display text-base leading-tight sm:text-xl">Círculo de Quintas</h1>
           </div>
-          <nav className="segment hidden md:inline-flex">{tabs("inline-flex items-center gap-2 !px-4")}</nav>
+          <nav className="segment hidden md:inline-flex">{tabs("inline-flex items-center gap-2 !px-2.5 lg:!px-4")}</nav>
           <div className="segment" role="group" aria-label="Notación">
             {[["solfege", "Do Re Mi"], ["letters", "C D E"]].map(([id, label]) => (
               <button key={id} className="whitespace-nowrap" aria-pressed={notation === id} onClick={() => setNotation(id)}>{label}</button>
@@ -224,6 +230,7 @@ function Studio({ notation, setNotation }) {
 
       <footer className="px-4 text-center text-xs text-mute">
         Sonidos: FluidR3_GM, licencia <a className="underline" href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
+        {" · "}<a className="underline" href="#admin">Administración</a>
       </footer>
 
       {stage && (
