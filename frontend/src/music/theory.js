@@ -98,15 +98,18 @@ export const semitonesBetween = (from, to) => (keyRoot(to) - keyRoot(from) + 12)
 
 const FILLER = /^(\||\|\||-|\/|%|\(?x\d+\)?|N\.?C\.?)$/i;
 
+// Etiquetas de sección como [Intro] o [First Part]; [C] o [G#m] son acordes, no etiquetas
+const stripLabels = (line) => line.replace(/\[([^\]]*)\]/g, (all, inner) => (parseChord(inner) ? all : " "));
+
 // Una línea es de acordes si todo lo que contiene son acordes o separadores
 export function isChordLine(line) {
-  const tokens = line.trim().split(/\s+/).filter((t) => !FILLER.test(t));
+  const tokens = stripLabels(line).trim().split(/\s+/).filter((t) => !FILLER.test(t));
   return tokens.length > 0 && tokens.every((t) => parseChord(t));
 }
 
 function mapChordLine(line, fn) {
   let out = "";
-  for (const { 0: token, index } of line.matchAll(/\S+/g)) {
+  for (const { 0: token, index } of line.matchAll(/\[[^\]]*\]|[^\s[]+/g)) {
     // Cada acorde se queda en su columna para no desalinear la letra
     const gap = Math.max(index - out.length, out ? 1 : 0);
     out += " ".repeat(gap) + (parseChord(token) ? fn(token) : token);

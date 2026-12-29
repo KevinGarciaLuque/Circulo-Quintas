@@ -49,3 +49,10 @@ test("adivina el tono y propone cejilla", () => {
   assert.equal(guessKey("solo letra"), null);
   assert.deepEqual(capoOptions("Eb")[0], { shape: "D", fret: 1 });
 });
+
+test("transporta las líneas de acordes que empiezan con una etiqueta de sección", () => {
+  const up = (text) => mapSong(text, (c) => transposeChord(c, 2, "B"));
+  assert.equal(up("[Intro] A  G#m  C#m"), "[Intro] B  A#m  D#m");
+  assert.equal(up("[Solo B part] A  E/G#"), "[Solo B part] B  F#/A#");
+  assert.equal(up("[Verse]"), "[Verse]");
+});
