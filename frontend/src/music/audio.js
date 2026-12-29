@@ -1,6 +1,7 @@
 import { voicing } from "./theory.js";
 import { encodeWav } from "./files.js";
 import { PIECES, barHits, barSeconds, findRhythm } from "./drums.js";
+import { planSong } from "./follow.js";
 
 // Una grabación cada 3 semitonos; las notas intermedias se afinan cambiando la velocidad
 const RANGES = { piano: [36, 84], guitar: [39, 81] };
@@ -158,13 +159,13 @@ export async function playSequence(chords, secondsPerChord, instrument, drums) {
 
 export const playChord = (chord, instrument) => playSequence([chord], 2, instrument);
 
-function click(time, accent) {
+function click(time, accent, destination = output) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.frequency.value = accent ? 1600 : 1000;
   gain.gain.setValueAtTime(0.4, time);
   gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
-  osc.connect(gain).connect(output);
+  osc.connect(gain).connect(destination);
   osc.start(time);
   osc.stop(time + 0.06);
 }
@@ -186,6 +187,59 @@ export function startMetronome(bpm, beatsPerBar = 4) {
 }
 
 export const audioContext = context;
+
+// Toca la canción acorde por acorde y avisa cuál va sonando. Antes marca un compás.
+// Devuelve la función que la detiene
+export function followSong({ chords, beats, bpm, instrument, rhythm, drums, from = 0, onChord, onEnd, onError }) {
+  stopAudio();
+  context();
+  const bus = ctx.createGain();
+  bus.connect(output);
+  const target = { audio: ctx, destination: bus };
+  const { pulses } = findRhythm(rhythm);
+  let timer = null;
+  let stopped = false;
+  Promise.all([load(instrument), drums ? loadDrums() : null]).then(([samples, kit]) => {
+    if (stopped) return;
+    const beat = 60 / bpm;
+    const start = ctx.currentTime + 0.1;
+    const first = start + pulses * beat;
+    for (let i = 0; i < pulses; i++) click(start + i * beat, i === 0, bus);
+    const { changes, strikes, total } = planSong(beats, from, pulses);
+    const hits = kit ? barHits(findRhythm(rhythm), bpm) : [];
+    let strike = 0;
+    let bar = 0;
+    let change = 0;
+    const tick = () => {
+      const now = ctx.currentTime;
+      // Se programa con margen para aguantar pausas del navegador
+      const horizon = now + 1.5;
+      for (; strike < strikes.length && first + strikes[strike].at * beat < horizon; strike++) {
+        const { index, at, length } = strikes[strike];
+        schedule(target, samples, instrument, chords[index], first + at * beat, length * beat);
+      }
+      for (; kit && bar < total && first + bar * beat < horizon; bar += pulses) {
+        const left = (total - bar) * beat;
+        hits.filter((h) => h.time < left).forEach((h) => hit(target, kit, h, first + bar * beat + h.time));
+      }
+      let current = null;
+      for (; change < changes.length && first + changes[change].at * beat <= now; change++) current = changes[change].index;
+      if (current !== null) onChord(current);
+      if (now >= first + total * beat) {
+        clearInterval(timer);
+        onEnd();
+      }
+    };
+    tick();
+    timer = setInterval(tick, 30);
+  }, onError);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    bus.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    setTimeout(() => bus.disconnect(), 400);
+  };
+}
 
 // Graba la progresión sin reproducirla. Dura justo sus compases, para repetirla en bucle
 export async function renderWav({ chords, secondsPerChord, instrument, rhythm, bpm }) {

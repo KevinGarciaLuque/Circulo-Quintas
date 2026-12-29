@@ -1,37 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import SongSheet from "./SongSheet.jsx";
+import useFollow from "./useFollow.js";
+import useWakeLock from "./useWakeLock.js";
+import { chordPositions } from "../music/follow.js";
 import { Left, Play, Right, Stop } from "./Icons.jsx";
 import { renderSong } from "../music/song.js";
 import { formatChord } from "../music/theory.js";
 import { startDrums, startMetronome } from "../music/audio.js";
 import { RHYTHMS } from "../music/drums.js";
 
-// Evita que la pantalla se apague mientras se toca
-function useWakeLock() {
-  useEffect(() => {
-    let lock = null;
-    let closed = false;
-    const request = async () => {
-      try {
-        const next = await navigator.wakeLock?.request("screen");
-        if (closed) next?.release();
-        else lock = next;
-      } catch {
-        // El navegador puede negarlo (batería baja); la app sigue igual
-      }
-    };
-    const onVisible = () => document.visibilityState === "visible" && request();
-    request();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      closed = true;
-      lock?.release();
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
-}
-
-export default function StageMode({ songs, start, notation, onClose, onChange, onPrint }) {
+export default function StageMode({ songs, start, instrument: usualInstrument, notation, onClose, onChange, onPrint, onLive }) {
   const [position, setPosition] = useState(start);
   const [scrolling, setScrolling] = useState(false);
   const [speed, setSpeed] = useState(20); // píxeles por segundo
@@ -47,9 +25,43 @@ export default function StageMode({ songs, start, notation, onClose, onChange, o
   const { to, chosen, result } = renderSong(song, song.index, notation);
   useWakeLock();
 
+  const [instrument, setInstrument] = useState(usualInstrument);
+  const [withDrums, setWithDrums] = useState(true);
+  const value = (name) => (edits[position] && name in edits[position] ? edits[position][name] : song[name]);
+  const bars = value("bars") ?? 1;
+  const timing = value("timing");
+  // Suena el tono real: con cejilla, las posiciones escritas no son las notas que se oyen
+  const sounding = renderSong({ ...song, capo: 0 }, song.index, "letters").result;
+  const follow = useFollow({
+    chords: chordPositions(sounding).map((c) => c.chord),
+    timing, bars, bpm, rhythm, instrument,
+    drums: withDrums,
+    onTiming: (beats) => change({ timing: beats }),
+    onError: setError,
+  });
+  const silence = () => {
+    setScrolling(false);
+    setMetronome(false);
+    setDrums(false);
+    setError("");
+  };
+
+  // En un ensayo en vivo, los demás ven la misma canción y el mismo acorde
+  const playing = follow.mode !== null;
+  useEffect(() => {
+    onLive?.({ position, cursor: follow.cursor, playing });
+  }, [onLive, position, follow.cursor, playing]);
+
+  // La pantalla sigue al acorde que suena
+  useEffect(() => {
+    if (!follow.mode) return;
+    box.current.querySelector(`[data-chord="${follow.cursor}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [follow.mode, follow.cursor]);
+
   const go = (step) => {
     setPosition((p) => Math.min(songs.length - 1, Math.max(0, p + step)));
     setScrolling(false);
+    follow.reset();
     box.current.scrollTo(0, 0);
   };
 
@@ -100,6 +112,7 @@ export default function StageMode({ songs, start, notation, onClose, onChange, o
             {to && <span className="text-gold">{formatChord(to, notation)}</span>}
             {chosen && ` · cejilla ${chosen.fret}`}
             {songs.length > 1 && ` · ${position + 1} de ${songs.length}`}
+            {onLive && <span className="text-mint"> · en vivo</span>}
           </div>
         </div>
         <div className="flex gap-2">
@@ -111,20 +124,52 @@ export default function StageMode({ songs, start, notation, onClose, onChange, o
 
       <div ref={box} className="flex-1 overflow-auto px-4 py-6">
         <div style={{ fontSize: size }} className="mx-auto w-fit min-w-[min(100%,40rem)] pb-[60vh] leading-relaxed">
-          <SongSheet text={result} />
+          <SongSheet text={result} active={follow.cursor} onPick={follow.pick} />
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-center gap-2 border-t border-line px-3 py-2 text-sm">
+        {follow.mode === "mark" ? (
+          <>
+            <button className="btn btn-on !px-10 !py-3 text-base" onClick={follow.tap} autoFocus>
+              {follow.tapped === 0 ? "Toca al empezar" : "Cambio de acorde"}
+            </button>
+            <button className="btn" onClick={follow.finish} disabled={follow.tapped < 2}>Guardar hasta aquí</button>
+            <button className="btn" onClick={follow.cancel}>Cancelar</button>
+            <span className="text-mute">Marca cada cambio al ritmo de {bpm} BPM</span>
+          </>
+        ) : (
+          <>
+            <button className={`btn ${follow.mode === "play" ? "btn-on" : ""}`} onClick={() => { if (follow.mode) follow.stop(); else { silence(); follow.play(); } }}>
+              {follow.mode === "play" ? <Stop /> : <Play />} Acompañar
+            </button>
+            <button className="btn" onClick={() => { follow.pick(0); box.current.scrollTo(0, 0); }}>Al inicio</button>
+            <select className="field !w-auto !rounded-full !py-2" value={instrument} aria-label="Instrumento" onChange={(e) => setInstrument(e.target.value)}>
+              <option value="piano">Piano</option>
+              <option value="guitar">Guitarra</option>
+            </select>
+            <button className={`btn ${withDrums ? "btn-on" : ""}`} aria-pressed={withDrums} onClick={() => setWithDrums(!withDrums)}>Con batería</button>
+            <select className="field !w-auto !rounded-full !py-2" value={bars} aria-label="Duración de cada acorde" onChange={(e) => change({ bars: Number(e.target.value) })}>
+              <option value="0.5">½ compás por acorde</option>
+              <option value="1">1 compás por acorde</option>
+              <option value="2">2 compases por acorde</option>
+            </select>
+            <button className="btn" onClick={() => { silence(); follow.mark(); }}>Marcar cambios</button>
+            {timing?.length > 0 && <button className="btn" onClick={() => change({ timing: null })}>Borrar marcas</button>}
+          </>
+        )}
       </div>
 
       <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-line px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm">
         {songs.length > 1 && (
           <button className="btn" onClick={() => go(-1)} disabled={position === 0} aria-label="Canción anterior"><Left /></button>
         )}
-        <button className={`btn ${scrolling ? "btn-on" : ""}`} onClick={() => setScrolling(!scrolling)}>
+        <button className={`btn ${scrolling ? "btn-on" : ""}`} onClick={() => { follow.stop(); setScrolling(!scrolling); }}>
           {scrolling ? <Stop /> : <Play />} Desplazar
         </button>
         <input type="range" className="w-24 accent-gold" min="5" max="80" value={speed} aria-label="Velocidad de desplazamiento" onChange={(e) => setSpeed(Number(e.target.value))} />
-        <button className={`btn ${metronome ? "btn-on" : ""}`} onClick={() => { setMetronome(!metronome); setDrums(false); }}>Metrónomo</button>
-        <button className={`btn ${drums ? "btn-on" : ""}`} onClick={() => { setDrums(!drums); setMetronome(false); setError(""); }}>Batería</button>
+        <button className={`btn ${metronome ? "btn-on" : ""}`} onClick={() => { if (follow.mode === "play") follow.stop(); setMetronome(!metronome); setDrums(false); }}>Metrónomo</button>
+        <button className={`btn ${drums ? "btn-on" : ""}`} onClick={() => { follow.stop(); setDrums(!drums); setMetronome(false); setError(""); }}>Batería</button>
         <select className="field !w-auto !rounded-full !py-2" value={rhythm} aria-label="Ritmo" onChange={(e) => {
           const { tempo } = RHYTHMS.find((r) => r.id === e.target.value);
           change({ rhythm: e.target.value, ...(tempo && { bpm: tempo }) });

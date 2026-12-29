@@ -57,7 +57,7 @@ const FROM_SOLFEGE = Object.fromEntries(Object.entries(SOLFEGE).map(([k, v]) => 
 
 const ROOT = "(?:Do|Re|Mi|Fa|Sol|La|Si|[A-G])[#b♯♭]?";
 const SUFFIX = "(?:maj|min|dim|aug|sus|add|m|M|°|º|ø|\\+|-|\\d|[#b](?=\\d)|\\(|\\))*";
-const CHORD_RE = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?$`);
+const CHORD_RE = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?(\\**)$`);
 
 // "Solb" -> "Gb"
 function toLetter(note) {
@@ -74,7 +74,7 @@ export function noteToPc(note) {
 export function parseChord(text) {
   const m = text.match(CHORD_RE);
   if (!m) return null;
-  return { root: toLetter(m[1]), suffix: m[2], bass: m[3] ? toLetter(m[3]) : null };
+  return { root: toLetter(m[1]), suffix: m[2], bass: m[3] ? toLetter(m[3]) : null, mark: m[4] };
 }
 
 // Muestra un acorde en cifrado americano o en Do-Re-Mi
@@ -82,7 +82,7 @@ export function formatChord(chord, notation) {
   const c = parseChord(chord);
   if (!c) return chord;
   const name = (n) => (notation === "solfege" ? SOLFEGE[n[0]] + n.slice(1) : n);
-  return name(c.root) + c.suffix + (c.bass ? "/" + name(c.bass) : "");
+  return name(c.root) + c.suffix + (c.bass ? "/" + name(c.bass) : "") + c.mark;
 }
 
 export function transposeChord(chord, semitones, targetKey) {
@@ -90,7 +90,7 @@ export function transposeChord(chord, semitones, targetKey) {
   if (!c) return chord;
   const names = FLAT_KEYS.has(targetKey) ? FLATS : SHARPS;
   const move = (n) => names[(noteToPc(n) + semitones + 120) % 12];
-  return move(c.root) + c.suffix + (c.bass ? "/" + move(c.bass) : "");
+  return move(c.root) + c.suffix + (c.bass ? "/" + move(c.bass) : "") + c.mark;
 }
 
 export const keyRoot = (key) => noteToPc(key.replace(/m$/, ""));
@@ -98,12 +98,17 @@ export const semitonesBetween = (from, to) => (keyRoot(to) - keyRoot(from) + 12)
 
 const FILLER = /^(\||\|\||-|\/|%|\(?x\d+\)?|N\.?C\.?)$/i;
 
+// Las letras copiadas de la web suelen traer caracteres invisibles entre los acordes:
+// unos se ven como un espacio en blanco y otros no ocupan nada
+const cleanLine = (line) =>
+  line.replace(/[\u115F\u1160\u2800\u3164\uFFA0\p{Co}]/gu, " ").replace(/[\p{Cf}\u034F]/gu, "");
+
 // Etiquetas de sección como [Intro] o [First Part]; [C] o [G#m] son acordes, no etiquetas
 const stripLabels = (line) => line.replace(/\[([^\]]*)\]/g, (all, inner) => (parseChord(inner) ? all : " "));
 
 // Una línea es de acordes si todo lo que contiene son acordes o separadores
 export function isChordLine(line) {
-  const tokens = stripLabels(line).trim().split(/\s+/).filter((t) => !FILLER.test(t));
+  const tokens = stripLabels(cleanLine(line)).trim().split(/\s+/).filter((t) => !FILLER.test(t));
   return tokens.length > 0 && tokens.every((t) => parseChord(t));
 }
 
@@ -121,6 +126,7 @@ function mapChordLine(line, fn) {
 export function mapSong(text, fn) {
   return text
     .split(/\r?\n/)
+    .map(cleanLine)
     .map((line) =>
       isChordLine(line)
         ? mapChordLine(line, fn)
@@ -160,14 +166,14 @@ export function chordType(chord) {
 
 const INTERVALS = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6] };
 
-const EXTENDED = { 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], sus2: [0, 2, 7] };
+const EXTENDED = { 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], sus2: [0, 2, 7], 5: [0, 7] };
 
 // Tipo de acorde que se sabe dibujar y tocar; "exact" es false si se simplificó
 export function chordQuality(chord) {
   const suffix = parseChord(chord).suffix.replace(/[()]/g, "");
   const aliases = {
     "": "maj", M: "maj", maj: "maj", m: "min", min: "min", "-": "min", "°": "dim", "º": "dim", dim: "dim",
-    7: "7", m7: "m7", min7: "m7", "-7": "m7", maj7: "maj7", M7: "maj7", sus: "sus4", sus4: "sus4", sus2: "sus2",
+    7: "7", m7: "m7", min7: "m7", "-7": "m7", maj7: "maj7", M7: "maj7", "7M": "maj7", 5: "5", sus: "sus4", sus4: "sus4", sus2: "sus2",
   };
   const quality = aliases[suffix];
   return quality ? { quality, exact: true } : { quality: chordType(chord), exact: false };
@@ -198,6 +204,9 @@ const OPEN_SHAPES = {
 };
 
 const OPEN_EXTENDED = {
+  "25": [-1, -1, 0, 2, 3, -1],
+  "45": [0, 2, 2, -1, -1, -1],
+  "95": [-1, 0, 2, 2, -1, -1],
   "07": [-1, 3, 2, 3, 1, 0],
   "27": [-1, -1, 0, 2, 1, 2],
   "47": [0, 2, 0, 1, 0, 0],
@@ -220,8 +229,8 @@ const OPEN_EXTENDED = {
 };
 
 // Posiciones con cejilla, relativas al traste de la raíz (null = no se toca)
-const E_SHAPES = { 7: [0, 2, 0, 1, 0, 0], m7: [0, 2, 0, 0, 0, 0], maj7: [0, null, 1, 1, 0, null], sus4: [0, 2, 2, 2, 0, 0] };
-const A_SHAPES = { 7: [null, 0, 2, 0, 2, 0], m7: [null, 0, 2, 0, 1, 0], maj7: [null, 0, 2, 1, 2, 0], sus4: [null, 0, 2, 2, 3, 0], sus2: [null, 0, 2, 2, 0, 0] };
+const E_SHAPES = { 5: [0, 2, 2, null, null, null], 7: [0, 2, 0, 1, 0, 0], m7: [0, 2, 0, 0, 0, 0], maj7: [0, null, 1, 1, 0, null], sus4: [0, 2, 2, 2, 0, 0] };
+const A_SHAPES = { 5: [null, 0, 2, 2, null, null], 7: [null, 0, 2, 0, 2, 0], m7: [null, 0, 2, 0, 1, 0], maj7: [null, 0, 2, 1, 2, 0], sus4: [null, 0, 2, 2, 3, 0], sus2: [null, 0, 2, 2, 0, 0] };
 
 function extendedShape(root, quality) {
   const open = OPEN_EXTENDED[root + quality];

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LiveView from "./components/LiveView.jsx";
+import { createRoom, endRoom, publisher } from "./music/live.js";
 import CircleOfFifths from "./components/CircleOfFifths.jsx";
 import KeyPanel from "./components/KeyPanel.jsx";
 import Transposer from "./components/Transposer.jsx";
@@ -31,9 +33,22 @@ function usePersisted(name, initial) {
   return [value, setValue];
 }
 
+const roomInLink = () => window.location.hash.match(/^#sala=([\w-]+)$/)?.[1] ?? null;
+
+// Con un enlace de ensayo se abre solo la pantalla del músico
 export default function App() {
-  const [index, setIndex] = usePersisted("cq.index", 0);
+  const [room, setRoom] = useState(roomInLink);
   const [notation, setNotation] = usePersisted("cq.notation", "solfege");
+  useEffect(() => {
+    const read = () => setRoom(roomInLink());
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  return room ? <LiveView key={room} room={room} notation={notation} onNotation={setNotation} /> : <Studio notation={notation} setNotation={setNotation} />;
+}
+
+function Studio({ notation, setNotation }) {
+  const [index, setIndex] = usePersisted("cq.index", 0);
   const [instrument, setInstrument] = usePersisted("cq.instrument", "piano");
   const [songs, setSongs] = usePersisted("cq.songs", []);
   const [song, setSong] = usePersisted("cq.draft", EMPTY_SONG);
@@ -95,6 +110,30 @@ export default function App() {
   const changeSong = (id, changes) => {
     setSongs((current) => current.map((s) => (s.id === id ? { ...s, ...changes } : s)));
     setSong((current) => (current.id === id ? { ...current, ...changes } : current));
+  };
+
+  // Ensayo en vivo: este equipo es el director mientras guarde la clave de la sala
+  const [session, setSession] = usePersisted("cq.session", null); // { id, key, base }
+  const liveList = useMemo(() => setlist.flatMap((id) => songs.find((s) => s.id === id) ?? []), [setlist, songs]);
+  const publish = useMemo(() => (session ? publisher(session, () => setSession(null)) : null), [session, setSession]);
+  useEffect(() => {
+    if (liveList.length) publish?.({ songs: liveList });
+  }, [publish, liveList]);
+
+  const startSession = async () => {
+    const { id, key, lan } = await createRoom(liveList);
+    setSession({ id, key, base: lan ?? window.location.origin });
+  };
+  const endSession = async () => {
+    await endRoom(session).catch((error) => {
+      if (error.status !== 404) throw error;
+    });
+    setSession(null);
+  };
+  // Solo se transmite cuando en el escenario está la lista del día
+  const openStage = (list, start) => {
+    const live = list.length === liveList.length && list.every((s, i) => s.id === liveList[i].id);
+    setStage({ songs: list, start, live });
   };
 
   const save = () => {
@@ -167,7 +206,10 @@ export default function App() {
               setlist={setlist}
               onSetlist={setSetlist}
               onImport={(incoming) => setSongs(mergeSongs(songs, incoming))}
-              onStage={(list, start) => setStage({ songs: list, start })}
+              onStage={openStage}
+              session={session}
+              onStartSession={startSession}
+              onEndSession={endSession}
               onPrint={setPrinting}
               onOpen={(s) => { setSong(s); setIndex(s.index); setTab("transpose"); }}
               onDelete={(id) => {
@@ -185,7 +227,7 @@ export default function App() {
       </footer>
 
       {stage && (
-        <StageMode songs={stage.songs} start={stage.start} notation={notation} onClose={closeStage} onChange={changeSong} onPrint={setPrinting} />
+        <StageMode instrument={instrument} songs={stage.songs} start={stage.start} notation={notation} onClose={closeStage} onChange={changeSong} onPrint={setPrinting} onLive={stage.live && publish ? publish : undefined} />
       )}
       {printing && <PrintSheet songs={printing} notation={notation} onDone={endPrint} />}
 

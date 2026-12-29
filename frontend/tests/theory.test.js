@@ -56,3 +56,20 @@ test("transporta las líneas de acordes que empiezan con una etiqueta de secció
   assert.equal(up("[Solo B part] A  E/G#"), "[Solo B part] B  F#/A#");
   assert.equal(up("[Verse]"), "[Verse]");
 });
+
+test("ignora los caracteres invisibles de las letras copiadas de la web", () => {
+  const up = (text) => mapSong(text, (c) => transposeChord(c, 2, "B"));
+  for (const blank of ["\u200B", "\u2800", "\u3164", "\u00AD", "\uFEFF"]) {
+    const line = `A ${blank} G#m ${blank} C#m`;
+    assert.match(up(line), /^B +A#m +D#m$/);
+    assert.equal(guessKey(line), "A");
+  }
+});
+
+test("lee acordes de quinta y con asterisco", () => {
+  const line = "A5 E5*        C5";
+  assert.equal(mapSong(line, (c) => transposeChord(c, 2, "A")), "B5 F#5*       D5");
+  assert.deepEqual(chordNotes("A5"), [9, 16]);
+  assert.deepEqual(guitarShape("E5*"), [0, 2, 2, -1, -1, -1]);
+  assert.deepEqual(guitarShape("C5"), [-1, 3, 5, 5, -1, -1]);
+});

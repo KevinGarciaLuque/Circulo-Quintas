@@ -25,6 +25,9 @@ export function cleanSongs(data) {
       rhythm: findRhythm(s.rhythm) ? s.rhythm : "pop",
       low: int(s.low, 24, 96, null),
       high: int(s.high, 24, 96, null),
+      // Acompañamiento: compases por acorde y pulsos marcados a mano
+      bars: [0.5, 1, 2].includes(s.bars) ? s.bars : 1,
+      timing: Array.isArray(s.timing) ? s.timing.slice(0, 2000).map((b) => int(b, 1, 64, 4)) : null,
     }];
   });
 }

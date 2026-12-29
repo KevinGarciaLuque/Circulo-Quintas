@@ -7,7 +7,7 @@ import { download } from "../music/files.js";
 // Un enlace a localhost no le abre a nadie más
 const isPublic = !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 
-export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, onImport, onStage, onPrint, notation }) {
+export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, onImport, onStage, onPrint, notation, session, onStartSession, onEndSession }) {
   const [message, setMessage] = useState("");
   const file = useRef(null);
   const list = setlist.flatMap((id) => songs.find((s) => s.id === id) ?? []);
@@ -41,6 +41,16 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
       setMessage(isPublic ? "Enlace copiado." : "Enlace copiado. Solo funcionará en este equipo hasta que publiques la app.");
     } catch {
       setMessage("No se pudo copiar el enlace.");
+    }
+  };
+
+  const sessionLink = session && `${session.base}/#sala=${session.id}`;
+  const attempt = (action) => async () => {
+    setMessage("");
+    try {
+      await action();
+    } catch (error) {
+      setMessage(error.message);
     }
   };
 
@@ -85,6 +95,27 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
             <button className="btn" onClick={share}>Enviar por WhatsApp</button>
             <button className="btn" onClick={copy}>Copiar enlace</button>
             <button className="btn" onClick={() => onPrint(list)}>PDF</button>
+          </div>
+        )}
+        {(list.length > 0 || session) && (
+          <div className="space-y-2 border-t border-line pt-3">
+            <h3 className="font-semibold">Ensayo en vivo</h3>
+            {!session ? (
+              <>
+                <p className="text-sm text-mute">Tu banda ve en su celular la canción y el acorde por donde vas.</p>
+                <button className="btn btn-on" onClick={attempt(onStartSession)}>Iniciar ensayo</button>
+              </>
+            ) : (
+              <>
+                <input className="field text-sm" readOnly value={sessionLink} aria-label="Enlace del ensayo" onFocus={(e) => e.target.select()} />
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn" onClick={attempt(async () => { await navigator.clipboard.writeText(sessionLink); setMessage("Enlace copiado."); })}>Copiar</button>
+                  <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`Ensayo en vivo: ${sessionLink}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                  <button className="btn" onClick={attempt(onEndSession)}>Terminar ensayo</button>
+                </div>
+                <p className="text-sm text-mute">Abre el Modo escenario de la lista del día para dirigir.</p>
+              </>
+            )}
           </div>
         )}
       </div>

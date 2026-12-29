@@ -62,3 +62,21 @@ test("canción transportada y texto de la lista", () => {
   assert.equal(renderSong(song, 2, "letters").result, "D  A\nletra");
   assert.equal(setlistText([song], "solfege"), "*Lista del día*\n1. Uno — Re");
 });
+
+test("el acompañamiento encuentra los acordes en orden y calcula sus tiempos", async () => {
+  const { chordPositions, chordBeats, tapsToBeats, planSong } = await import("../src/music/follow.js");
+  const found = chordPositions("[Intro] A  G#m\nuna letra\n[C]hola [G/B]mundo");
+  assert.deepEqual(found.map((c) => [c.chord, c.line, c.start]), [["A", 0, 8], ["G#m", 0, 11], ["C", 2, 0], ["G/B", 2, 8]]);
+  assert.deepEqual(chordBeats(3, [2], 4, 2), [2, 8, 8]);
+  // Toques a 120 BPM: dos pulsos por segundo, con pequeñas imprecisiones
+  assert.deepEqual(tapsToBeats([10, 12.1, 13.9, 16], 120), [4, 4, 4]);
+  const plan = planSong([4, 8, 2], 1, 4);
+  assert.deepEqual(plan.changes, [{ index: 1, at: 0 }, { index: 2, at: 8 }]);
+  assert.deepEqual(plan.strikes.map((s) => [s.index, s.at, s.length]), [[1, 0, 4], [1, 4, 4], [2, 8, 2]]);
+  assert.equal(plan.total, 10);
+});
+
+test("E7M suena como séptima mayor", async () => {
+  const { chordNotes } = await import("../src/music/theory.js");
+  assert.deepEqual(chordNotes("E7M"), chordNotes("Emaj7"));
+});
