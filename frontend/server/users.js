@@ -1,5 +1,4 @@
 // Usuarios y sesiones en MySQL
-const DAYS = 7;
 const PUBLIC = "id, name, email, role, active, created_at AS createdAt, last_login AS lastLogin";
 
 const shape = (row) => row && { ...row, active: Boolean(row.active) };
@@ -53,11 +52,10 @@ export async function openUsers(pool) {
       const [[row]] = await pool.query("SELECT COUNT(*) AS total FROM users WHERE role = 'superadmin'");
       return row.total > 0;
     },
-    async startSession(tokenHash, userId) {
+    async startSession(tokenHash, userId, days) {
       await pool.query("DELETE FROM sessions WHERE expires_at < NOW()");
-      await pool.query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, NOW() + INTERVAL ? DAY)", [tokenHash, userId, DAYS]);
+      await pool.query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, NOW() + INTERVAL ? DAY)", [tokenHash, userId, days]);
       await pool.query("UPDATE users SET last_login = NOW() WHERE id = ?", [userId]);
-      return DAYS * 86400;
     },
     // Quien está conectado, o nada si la sesión venció o la cuenta se desactivó
     async session(tokenHash) {

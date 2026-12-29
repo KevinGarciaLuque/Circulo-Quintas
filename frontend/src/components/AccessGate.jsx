@@ -2,19 +2,22 @@ import { useEffect, useState } from "react";
 import Field from "./Field.jsx";
 import { api } from "../music/account.js";
 
-// Quien entró por última vez: permite seguir usando la app sin internet
+// Quien entró por última vez: permite seguir usando la app sin internet. Solo se guarda
+// en el equipo si pidió mantener la sesión; si no, dura lo que dure la pestaña
 const KEY = "cq.user";
 const remembered = () => {
   try {
-    return JSON.parse(localStorage.getItem(KEY));
+    return JSON.parse(localStorage.getItem(KEY) ?? sessionStorage.getItem(KEY));
   } catch {
     return null;
   }
 };
-const remember = (user) => {
+const remember = (user, keep) => {
   try {
-    if (user) localStorage.setItem(KEY, JSON.stringify(user));
-    else localStorage.removeItem(KEY);
+    const lasting = keep ?? localStorage.getItem(KEY) !== null;
+    localStorage.removeItem(KEY);
+    sessionStorage.removeItem(KEY);
+    if (user) (lasting ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(user));
   } catch {
     // En modo privado no se recuerda; habrá que entrar otra vez
   }
@@ -23,6 +26,7 @@ const remember = (user) => {
 function Login({ onLogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [keep, setKeep] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
@@ -30,7 +34,7 @@ function Login({ onLogin }) {
     setError("");
     setBusy(true);
     try {
-      onLogin(await api("auth/login", "POST", { email, password }));
+      onLogin(await api("auth/login", "POST", { email, password, keep }), keep);
     } catch (problem) {
       setError(problem.message);
       setBusy(false);
@@ -46,6 +50,10 @@ function Login({ onLogin }) {
         </div>
         <Field label="Correo" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Field label="Contraseña" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4 accent-gold" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+          Mantener mi sesión iniciada
+        </label>
         <button className="btn btn-on w-full justify-center" disabled={busy}>Entrar</button>
         {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
         <p className="text-center text-xs text-mute">¿No tienes cuenta? Pídesela al administrador.</p>
@@ -57,8 +65,8 @@ function Login({ onLogin }) {
 // Nada de la aplicación se muestra sin una cuenta. "children" recibe el usuario y cómo salir
 export default function AccessGate({ children }) {
   const [user, setUser] = useState(undefined); // undefined: comprobando; null: sin sesión
-  const enter = (next) => {
-    remember(next);
+  const enter = (next, keep) => {
+    remember(next, keep);
     setUser(next);
   };
 

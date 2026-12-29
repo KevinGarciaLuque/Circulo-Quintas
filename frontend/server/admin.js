@@ -5,6 +5,8 @@ const COOKIE = "cq_session";
 const WINDOW = 15 * 60_000;
 const MAX_FAILS = 5; // por correo y dirección
 const MAX_FAILS_IP = 30;
+// Con "mantener mi sesión" dura más; sin marcarlo se cierra con el navegador (o al día)
+const KEEP_DAYS = 30;
 
 const failures = new Map();
 const recent = (key) => (failures.get(key) ?? []).filter((t) => t > Date.now() - WINDOW);
@@ -39,7 +41,7 @@ export async function adminApi(req, res, path, { users, send, body, ip }) {
   // Otra página web no puede enviar esta cabecera sin permiso: evita peticiones falsificadas
   if (req.method !== "GET" && !req.headers["content-type"]?.startsWith("application/json")) throw invalid("Petición no válida");
   const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-  const setCookie = (value, age) => res.setHeader("Set-Cookie", `${COOKIE}=${value}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${age}${secure}`);
+  const setCookie = (value, age) => res.setHeader("Set-Cookie", `${COOKIE}=${value}; Path=/api; HttpOnly; SameSite=Strict; ${age === undefined ? "" : `Max-Age=${age}`}${secure}`);
   const token = readCookie(req.headers.cookie, COOKIE);
   const tokenHash = token ? hashToken(token) : "";
 
@@ -57,7 +59,9 @@ export async function adminApi(req, res, path, { users, send, body, ip }) {
     }
     failures.delete(key);
     const next = newToken();
-    setCookie(next, await users.startSession(hashToken(next), found.id));
+    const keep = data.keep === true;
+    await users.startSession(hashToken(next), found.id, keep ? KEEP_DAYS : 1);
+    setCookie(next, keep ? KEEP_DAYS * 86400 : undefined);
     return send(res, 200, await users.find(found.id));
   }
 
