@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import usePersisted from "./usePersisted.js";
 import useWakeLock from "./useWakeLock.js";
 import { audioContext } from "../music/audio.js";
-import { detectPitch } from "../music/pitch.js";
 import { formatChord } from "../music/theory.js";
-import { IN_TUNE, TUNINGS, median, noteHz, parseNote, readString } from "../music/tuner.js";
+import { IN_TUNE, TUNINGS, createTracker, detectString, noteHz, parseNote, readString } from "../music/tuner.js";
 
 const EVERY = 60; // milisegundos entre lecturas
-const RECENT = 7; // lecturas que se promedian
+const LOOSE = 5; // ya afinada, no se da por desafinada hasta pasar estos cents
 const TONE = 2.5; // segundos que suena la nota de referencia
 
 // Nota de referencia sintetizada: la frecuencia es exacta, y los armónicos
@@ -27,6 +26,23 @@ function playTone(hz) {
   return oscillator;
 }
 
+// Dos campanadas cortas para avisar que la cuerda quedó afinada. Son más agudas
+// que cualquier cuerda, así que no se confunden con una
+function playChime() {
+  const ctx = audioContext();
+  [1318.5, 1975.5].forEach((hz, i) => {
+    const at = ctx.currentTime + i * 0.11;
+    const oscillator = new OscillatorNode(ctx, { frequency: hz });
+    const gain = new GainNode(ctx, { gain: 0 });
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(0.35, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
+    oscillator.connect(gain).connect(ctx.destination);
+    oscillator.start(at);
+    oscillator.stop(at + 0.4);
+  });
+}
+
 // Escucha el micrófono y entrega la frecuencia de cada lectura
 async function listen(onPitch) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite usar el micrófono aquí (se necesita https).");
@@ -34,12 +50,12 @@ async function listen(onPitch) {
   const ctx = audioContext();
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 4096;
+  analyser.fftSize = 8192;
   source.connect(analyser);
   const buffer = new Float32Array(analyser.fftSize);
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(buffer);
-    onPitch(detectPitch(buffer, ctx.sampleRate, 0.003));
+    onPitch(detectString(buffer, ctx.sampleRate));
   }, EVERY);
   return () => {
     clearInterval(timer);
@@ -48,17 +64,19 @@ async function listen(onPitch) {
   };
 }
 
-function Needle({ cents, active }) {
-  const angle = Math.max(-50, Math.min(50, cents)) * 1.2;
-  const color = !active ? "var(--color-mute)" : Math.abs(cents) <= IN_TUNE ? "var(--color-mint)" : "var(--color-gold)";
+// Grados de la aguja: cerca del centro se mueve más, para ver las diferencias pequeñas
+const angle = (cents) => Math.sign(cents) * (Math.min(50, Math.abs(cents)) / 50) ** 0.65 * 60;
+
+function Needle({ cents, active, inTune }) {
+  const color = !active ? "var(--color-mute)" : inTune ? "var(--color-mint)" : "var(--color-gold)";
   return (
     <svg viewBox="0 0 240 140" className="mx-auto w-full max-w-sm" aria-hidden="true">
-      {[-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map((mark) => (
-        <line key={mark} x1="120" y1="18" x2="120" y2={mark === 0 ? 36 : 28} transform={`rotate(${mark * 1.2} 120 128)`} stroke={mark === 0 ? "var(--color-mint)" : "var(--color-mute)"} strokeWidth={mark === 0 ? 4 : 2} strokeLinecap="round" />
+      {[-50, -30, -20, -10, -5, 0, 5, 10, 20, 30, 50].map((mark) => (
+        <line key={mark} x1="120" y1="18" x2="120" y2={mark === 0 ? 36 : 28} transform={`rotate(${angle(mark)} 120 128)`} stroke={mark === 0 ? "var(--color-mint)" : "var(--color-mute)"} strokeWidth={mark === 0 ? 4 : 2} strokeLinecap="round" />
       ))}
       <text x="18" y="96" fill="var(--color-mute)" fontSize="18">♭</text>
       <text x="212" y="96" fill="var(--color-mute)" fontSize="18">♯</text>
-      <line x1="120" y1="128" x2="120" y2="30" stroke={color} strokeWidth="4" strokeLinecap="round" style={{ transform: `rotate(${angle}deg)`, transformOrigin: "120px 128px", transition: "transform 120ms linear" }} />
+      <line x1="120" y1="128" x2="120" y2="30" stroke={color} strokeWidth="4" strokeLinecap="round" style={{ transform: `rotate(${angle(cents)}deg)`, transformOrigin: "120px 128px", transition: "transform 120ms linear" }} />
       <circle cx="120" cy="128" r="8" fill={color} />
     </svg>
   );
@@ -67,24 +85,26 @@ function Needle({ cents, active }) {
 export default function Tuner({ notation }) {
   const [tuningId, setTuningId] = usePersisted("cq.tuning", "standard");
   const [a4, setA4] = usePersisted("cq.a4", 440);
+  const [chime, setChime] = usePersisted("cq.chime", true);
   const [chosen, setChosen] = useState(null); // null: reconoce la cuerda sola
   const [on, setOn] = useState(false);
-  const [reading, setReading] = useState(null); // { hz, active }
+  const [reading, setReading] = useState(null); // { hz, active, inTune }
   const [done, setDone] = useState([]); // cuerdas ya afinadas
   const [error, setError] = useState("");
   const tuning = TUNINGS.find((t) => t.id === tuningId) ?? TUNINGS[0];
   const stop = useRef(null);
-  const recent = useRef([]);
+  const tracker = useRef(createTracker());
   const silence = useRef(0);
   const steady = useRef(0);
   const muted = useRef(0); // mientras suena la referencia no se escucha
   const tone = useRef(null);
   const alive = useRef(true);
   const current = useRef({});
+  const tuned = useRef(null); // cuerda que se está dando por afinada
   useWakeLock();
 
   useEffect(() => {
-    current.current = { strings: tuning.strings, a4, chosen };
+    current.current = { strings: tuning.strings, a4, chosen, chime };
   });
 
   const onPitch = (hz) => {
@@ -92,31 +112,33 @@ export default function Tuner({ notation }) {
     if (!hz) {
       // Tras un momento sin sonido la lectura queda atenuada
       if (++silence.current === 8) {
-        recent.current = [];
+        tracker.current.reset();
         steady.current = 0;
+        tuned.current = null;
         setReading((last) => last && { ...last, active: false });
       }
       return;
     }
     silence.current = 0;
-    const list = recent.current;
-    // Un salto grande es otra cuerda: no se mezcla con lo anterior
-    if (list.length && Math.abs(Math.log2(hz / median(list))) > 1 / 8) list.length = 0;
-    list.push(hz);
-    if (list.length > RECENT) list.shift();
-    if (list.length < 3) return;
-    const value = median(list);
-    setReading({ hz: value, active: true });
-    const { strings, a4: reference, chosen: fixed } = current.current;
+    const value = tracker.current.push(hz);
+    if (!value) return;
+    const { strings, a4: reference, chosen: fixed, chime: sound } = current.current;
     const { index, cents } = readString(value, strings, reference, fixed);
-    steady.current = Math.abs(cents) <= IN_TUNE ? steady.current + 1 : 0;
-    if (steady.current === 10) setDone((all) => (all.includes(index) ? all : [...all, index]));
+    const inTune = Math.abs(cents) <= (tuned.current === index ? LOOSE : IN_TUNE);
+    tuned.current = inTune ? index : null;
+    setReading({ hz: value, active: true, inTune });
+    steady.current = inTune ? steady.current + 1 : 0;
+    if (steady.current !== 8) return;
+    setDone((all) => (all.includes(index) ? all : [...all, index]));
+    if (!sound) return;
+    muted.current = performance.now() + 600; // que el micrófono no oiga las campanadas
+    playChime();
   };
 
   const halt = () => {
     stop.current?.();
     stop.current = null;
-    recent.current = [];
+    tracker.current.reset();
     setOn(false);
     setReading(null);
   };
@@ -152,7 +174,8 @@ export default function Tuner({ notation }) {
   const reference = (i) => {
     setChosen(i);
     steady.current = 0;
-    recent.current = [];
+    tuned.current = null;
+    tracker.current.reset();
     tone.current?.stop();
     muted.current = performance.now() + TONE * 1000;
     setReading(null);
@@ -169,7 +192,7 @@ export default function Tuner({ notation }) {
   const index = found?.index ?? chosen;
   const target = index === null || index === undefined ? null : parseNote(tuning.strings[index]);
   const cents = found ? Math.round(found.cents) : 0;
-  const inTune = reading?.active && Math.abs(found.cents) <= IN_TUNE;
+  const inTune = reading?.active && reading.inTune;
   const label = (note) => formatChord(note.name, notation);
   const advice = !reading
     ? on ? "Toca una cuerda" : "Activa el micrófono y toca una cuerda"
@@ -187,7 +210,7 @@ export default function Tuner({ notation }) {
       </div>
 
       <div className={`rounded-3xl border p-3 text-center transition ${inTune ? "border-mint bg-mint/10" : "border-line bg-night/60"}`}>
-        <Needle cents={cents} active={Boolean(reading?.active)} />
+        <Needle cents={found?.cents ?? 0} active={Boolean(reading?.active)} inTune={inTune} />
         <div className={`font-display text-6xl leading-tight ${inTune ? "text-mint" : reading?.active ? "text-ink" : "text-mute"}`}>
           {target ? label(target) : "–"}
           {target && <sub className="text-xl">{target.octave}</sub>}
@@ -221,7 +244,12 @@ export default function Tuner({ notation }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line pt-3 text-sm">
+      <label className="flex cursor-pointer items-center gap-2 border-t border-line pt-3 text-sm text-mute">
+        <input type="checkbox" className="h-4 w-4 accent-gold" checked={chime} onChange={(e) => setChime(e.target.checked)} />
+        Sonar cuando la cuerda quede afinada
+      </label>
+
+      <div className="flex items-center justify-between gap-2 text-sm">
         <span className="text-mute">Referencia La = <strong className="text-ink tabular-nums">{a4} Hz</strong></span>
         <div className="flex gap-2">
           <button className="btn !px-4" aria-label="Bajar la referencia" disabled={a4 <= 430} onClick={() => setA4(a4 - 1)}>−</button>

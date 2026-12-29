@@ -1,15 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectPitch } from "../src/music/pitch.js";
-import { TUNINGS, centsBetween, median, noteHz, parseNote, readString } from "../src/music/tuner.js";
+import { TUNINGS, centsBetween, createTracker, detectString, median, noteHz, parseNote, readString } from "../src/music/tuner.js";
 
 // Parecido a una cuerda: varios armónicos, el fundamental débil, poco volumen y ruido
-function pluck(hz, rate, volume = 0.05) {
+function pluck(hz, rate, volume = 0.05, { hiss = 0.1, hum = 0 } = {}) {
   let seed = 1;
-  const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * volume * 0.1;
+  const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * volume * hiss;
   const parts = [0.4, 1, 0.6, 0.3, 0.15];
-  return Float32Array.from({ length: 4096 }, (_, i) =>
-    parts.reduce((sum, level, k) => sum + level * Math.sin((2 * Math.PI * hz * (k + 1) * i) / rate + k), 0) * volume * 0.4 + noise()
+  return Float32Array.from({ length: 8192 }, (_, i) =>
+    parts.reduce((sum, level, k) => sum + level * Math.sin((2 * Math.PI * hz * (k + 1) * i) / rate + k), 0) * volume * 0.4 + noise() + hum * Math.sin((2 * Math.PI * 60 * i) / rate)
   );
 }
 
@@ -19,7 +18,7 @@ test("mide cada cuerda con error menor de 3 cents", () => {
       for (const string of strings) {
         for (const offset of [-30, -4, 0, 4, 30]) {
           const hz = noteHz(parseNote(string).midi) * 2 ** (offset / 1200);
-          const found = detectPitch(pluck(hz, rate), rate, 0.003);
+          const found = detectString(pluck(hz, rate), rate);
           assert.ok(found, `${string} ${offset}: no se detectó`);
           assert.ok(Math.abs(centsBetween(found, hz)) < 3, `${string} ${offset} a ${rate}: ${centsBetween(found, hz).toFixed(2)} cents`);
         }
@@ -29,7 +28,33 @@ test("mide cada cuerda con error menor de 3 cents", () => {
 });
 
 test("el silencio no da ninguna nota", () => {
-  assert.equal(detectPitch(new Float32Array(4096), 48000, 0.003), null);
+  assert.equal(detectString(new Float32Array(8192), 48000), null);
+});
+
+test("con ruido y zumbido eléctrico no salta de nota", () => {
+  for (const string of TUNINGS[0].strings) {
+    const hz = noteHz(parseNote(string).midi);
+    const found = detectString(pluck(hz, 48000, 0.03, { hiss: 0.6, hum: 0.006 }), 48000);
+    assert.ok(found, `${string}: no se detectó`);
+    assert.ok(Math.abs(centsBetween(found, hz)) < 5, `${string}: ${centsBetween(found, hz).toFixed(2)} cents`);
+  }
+});
+
+test("el zumbido solo no es una nota", () => {
+  const hum = Float32Array.from({ length: 8192 }, (_, i) => 0.006 * Math.sin((2 * Math.PI * 60 * i) / 48000));
+  assert.equal(detectString(hum, 48000), null);
+});
+
+test("el seguimiento descarta el ataque y los saltos sueltos", () => {
+  const tracker = createTracker();
+  const read = (values) => values.map((hz) => tracker.push(hz)).at(-1);
+  assert.equal(read([112, 111, 110, 110]), null); // faltan lecturas
+  assert.equal(read([110]), 110);
+  assert.equal(tracker.push(220), null);
+  assert.equal(tracker.push(110), 110);
+  assert.equal(read([146.8, 146.8, 146.8]), 146.8); // cambió de cuerda
+  tracker.reset();
+  assert.equal(tracker.push(110), null);
 });
 
 test("reconoce la cuerda más cercana y mide contra la elegida", () => {
