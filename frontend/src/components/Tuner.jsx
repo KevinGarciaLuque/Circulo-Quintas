@@ -44,7 +44,7 @@ function playChime() {
 }
 
 // Escucha el micrófono y entrega la frecuencia de cada lectura
-async function listen(onPitch) {
+async function listen(onPitch, target) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite usar el micrófono aquí (se necesita https).");
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   const ctx = audioContext();
@@ -55,7 +55,7 @@ async function listen(onPitch) {
   const buffer = new Float32Array(analyser.fftSize);
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(buffer);
-    onPitch(detectString(buffer, ctx.sampleRate));
+    onPitch(detectString(buffer, ctx.sampleRate, { target: target() }));
   }, EVERY);
   return () => {
     clearInterval(timer);
@@ -82,10 +82,44 @@ function Needle({ cents, active, inTune }) {
   );
 }
 
+// Bandas que corren hacia la derecha si la cuerda está alta y hacia la
+// izquierda si está baja; cuanto más cerca, más lentas, hasta quedar quietas
+function Strobe({ cents, active, inTune }) {
+  const bands = useRef(null);
+  const state = useRef({});
+  useEffect(() => {
+    state.current = { cents, active };
+  });
+  useEffect(() => {
+    let frame;
+    let last = performance.now();
+    let position = 0;
+    const move = (now) => {
+      const { cents: off, active: on } = state.current;
+      // Píxeles por segundo, con tope para que las bandas no parezcan ir al revés
+      const speed = on && Math.abs(off) >= 0.3 ? Math.max(-240, Math.min(240, off * 12)) : 0;
+      position = (position + (speed * Math.min(now - last, 50)) / 1000) % 40;
+      last = now;
+      bands.current.style.backgroundPositionX = `${position}px`;
+      frame = requestAnimationFrame(move);
+    };
+    frame = requestAnimationFrame(move);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const color = !active ? "var(--color-mute)" : inTune ? "var(--color-mint)" : "var(--color-gold)";
+  return (
+    <div className="space-y-1">
+      <div ref={bands} data-strobe aria-hidden="true" className={`h-12 rounded-xl border border-line ${active ? "" : "opacity-40"}`} style={{ backgroundImage: `linear-gradient(90deg, ${color} 50%, transparent 50%)`, backgroundSize: "40px 100%" }} />
+      <p className="text-center text-sm text-mute tabular-nums">{active ? `${cents > 0 ? "+" : ""}${cents.toFixed(1)} cents` : "Las bandas se detienen al afinar"}</p>
+    </div>
+  );
+}
+
 export default function Tuner({ notation }) {
   const [tuningId, setTuningId] = usePersisted("cq.tuning", "standard");
   const [a4, setA4] = usePersisted("cq.a4", 440);
   const [chime, setChime] = usePersisted("cq.chime", true);
+  const [strobe, setStrobe] = usePersisted("cq.strobe", false);
   const [chosen, setChosen] = useState(null); // null: reconoce la cuerda sola
   const [on, setOn] = useState(false);
   const [reading, setReading] = useState(null); // { hz, active, inTune }
@@ -147,7 +181,10 @@ export default function Tuner({ notation }) {
     setError("");
     setOn(true);
     try {
-      const release = await listen(onPitch);
+      const release = await listen(onPitch, () => {
+        const { strings, a4: reference, chosen: fixed } = current.current;
+        return fixed === null ? null : noteHz(parseNote(strings[fixed]).midi, reference);
+      });
       // El permiso puede llegar cuando ya se salió de la pantalla
       if (!alive.current) return release();
       stop.current = release;
@@ -215,8 +252,9 @@ export default function Tuner({ notation }) {
           {target ? label(target) : "–"}
           {target && <sub className="text-xl">{target.octave}</sub>}
         </div>
+        {strobe && <Strobe cents={found?.cents ?? 0} active={Boolean(reading?.active)} inTune={inTune} />}
         <p className="text-sm text-mute tabular-nums">
-          {reading ? `${reading.hz.toFixed(1)} Hz · ${cents > 0 ? "+" : ""}${cents} cents` : target ? `${noteHz(target.midi, a4).toFixed(1)} Hz` : " "}
+          {reading ? `${reading.hz.toFixed(1)} Hz${strobe ? "" : ` · ${cents > 0 ? "+" : ""}${cents} cents`}` : target ? `${noteHz(target.midi, a4).toFixed(1)} Hz` : " "}
         </p>
         <p className={`mt-1 min-h-6 font-semibold ${inTune ? "text-mint" : "text-gold"}`} role="status">{advice}</p>
       </div>
@@ -231,6 +269,9 @@ export default function Tuner({ notation }) {
           <p className="text-sm text-mute">Toca una cuerda para escuchar su nota</p>
           <button className={`btn !px-3 ${chosen === null ? "btn-on" : ""}`} aria-pressed={chosen === null} onClick={() => setChosen(null)}>Auto</button>
         </div>
+        {chosen !== null && target && (
+          <p className="text-xs text-gold">Escuchando solo la cuerda {label(target)}{target.octave}. Toca Auto para reconocer cualquiera.</p>
+        )}
         <div className={`grid gap-1.5 ${tuning.strings.length === 4 ? "grid-cols-4" : "grid-cols-6"}`}>
           {tuning.strings.map((string, i) => {
             const note = parseNote(string);
@@ -245,6 +286,11 @@ export default function Tuner({ notation }) {
       </div>
 
       <label className="flex cursor-pointer items-center gap-2 border-t border-line pt-3 text-sm text-mute">
+        <input type="checkbox" className="h-4 w-4 accent-gold" checked={strobe} onChange={(e) => setStrobe(e.target.checked)} />
+        Modo estroboscópico (más fino)
+      </label>
+
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">
         <input type="checkbox" className="h-4 w-4 accent-gold" checked={chime} onChange={(e) => setChime(e.target.checked)} />
         Sonar cuando la cuerda quede afinada
       </label>

@@ -40,6 +40,20 @@ test("con ruido y zumbido eléctrico no salta de nota", () => {
   }
 });
 
+test("con una cuerda elegida ignora las demás y los sonidos lejanos", () => {
+  const rate = 48000;
+  const low = noteHz(parseNote("E2").midi);
+  const high = noteHz(parseNote("E4").midi);
+  // La cuerda elegida suena a la vez que otra más fuerte
+  const both = pluck(low, rate).map((v, i) => v + pluck(high, rate, 0.08)[i]);
+  const found = detectString(both, rate, { target: low });
+  assert.ok(found && Math.abs(centsBetween(found, low)) < 5, `${found}`);
+  assert.equal(detectString(pluck(high, rate), rate, { target: noteHz(parseNote("A2").midi) * 1.02 }), null);
+  // Sigue oyendo la cuerda aunque esté bastante baja
+  const flat = low * 2 ** (-250 / 1200);
+  assert.ok(Math.abs(centsBetween(detectString(pluck(flat, rate), rate, { target: low }), flat)) < 3);
+});
+
 test("el zumbido solo no es una nota", () => {
   const hum = Float32Array.from({ length: 8192 }, (_, i) => 0.006 * Math.sin((2 * Math.PI * 60 * i) / 48000));
   assert.equal(detectString(hum, 48000), null);

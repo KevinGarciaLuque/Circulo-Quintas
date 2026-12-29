@@ -62,18 +62,64 @@ function filter(samples, sampleRate, type, cut, q = Math.SQRT1_2) {
 // Ruido agudo, golpes graves y el zumbido de la corriente eléctrica
 const CLEANUP = [["low", 1100], ["low", 1100], ["high", 60], ["notch", 50, 6], ["notch", 60, 6]];
 
+// Parte de la señal (con ventana suave) que coincide con la frecuencia dada
+function partial(samples, sampleRate, hz, from, length) {
+  let re = 0;
+  let im = 0;
+  for (let i = 0; i < length; i++) {
+    const weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (length - 1));
+    const angle = (2 * Math.PI * hz * (from + i)) / sampleRate;
+    re += samples[from + i] * weight * Math.cos(angle);
+    im -= samples[from + i] * weight * Math.sin(angle);
+  }
+  return [re, im];
+}
+
+// Medida fina por fase, como un afinador estroboscópico: cuánto gira la onda,
+// respecto a la frecuencia estimada, entre la primera y la segunda mitad.
+// Usa la fundamental o el segundo armónico (el que más suene), que en una
+// cuerda real están mucho menos desafinados que los armónicos altos
+function refine(samples, sampleRate, hz) {
+  const half = samples.length >> 1;
+  const later = samples.length - half;
+  let best = null;
+  for (const k of [1, 2]) {
+    const [a, b] = partial(samples, sampleRate, hz * k, 0, half);
+    const [c, d] = partial(samples, sampleRate, hz * k, later, half);
+    const strength = Math.hypot(a, b) + Math.hypot(c, d);
+    const turn = Math.atan2(a * d - b * c, a * c + b * d);
+    const value = hz + (turn * sampleRate) / (2 * Math.PI * later * k);
+    if (!best || strength > best.strength) best = { strength, value };
+  }
+  return apart(best.value, hz) < 15 ? best.value : hz;
+}
+
+// Una cuerda tres o cuatro veces más aguda también "cabe" en el periodo de la
+// nota elegida. Solo vale si la nota o su octava suenan de verdad
+function hasRoot(samples, sampleRate, hz) {
+  const level = (k) => Math.hypot(...partial(samples, sampleRate, hz * k, 0, samples.length));
+  return Math.max(level(1), level(2)) > 0.12 * Math.max(level(3), level(4));
+}
+
+// Con una cuerda elegida solo se buscan sonidos a esta distancia de su nota (cents)
+export const FOCUS = 400;
+
 // Frecuencia de una cuerda (entre 65 y 1000 Hz); null si no hay un tono claro.
+// Con "target" solo escucha alrededor de esa nota e ignora lo demás.
 // Antes de medir quita el ruido agudo y los golpes graves, y al final mide
 // sobre varios ciclos seguidos, que es mucho más fino que medir uno solo
-export function detectString(samples, sampleRate, quiet = 0.0015) {
+export function detectString(samples, sampleRate, { quiet = 0.0015, target = null } = {}) {
   const step = Math.max(1, Math.round(sampleRate / 12000));
-  const clean = CLEANUP.reduce((signal, [type, cut, q]) => filter(signal, sampleRate, type, cut, q), samples);
+  const spread = 2 ** (FOCUS / 1200);
+  // Enfocado en una cuerda se quita además lo que queda lejos de su nota
+  const stages = target ? [...CLEANUP, ["high", target * 0.7], ["low", target * 3], ["low", target * 3]] : CLEANUP;
+  const clean = stages.reduce((signal, [type, cut, q]) => filter(signal, sampleRate, type, cut, q), samples);
   const rate = sampleRate / step;
   const data = new Float32Array(Math.floor(clean.length / step) - 300); // sin el arranque de los filtros
   for (let i = 0; i < data.length; i++) data[i] = clean[(i + 300) * step];
 
-  const minLag = Math.floor(rate / 1000);
-  const maxLag = Math.ceil(rate / 65);
+  const minLag = Math.floor(rate / (target ? target * spread : 1000));
+  const maxLag = Math.ceil(rate / (target ? Math.max(62, target / spread) : 65));
   const size = data.length - maxLag;
   let energy = 0;
   for (let i = 0; i < size; i++) energy += data[i] * data[i];
@@ -119,7 +165,9 @@ export function detectString(samples, sampleRate, quiet = 0.0015) {
     if (Math.abs(found / cycles - period) > period * 0.02) break;
     period = found / cycles;
   }
-  return rate / period;
+  const hz = refine(samples, sampleRate, rate / period);
+  if (target && (apart(hz, target) > FOCUS + 30 || !hasRoot(samples, sampleRate, hz))) return null;
+  return hz;
 }
 
 const apart = (a, b) => Math.abs(1200 * Math.log2(a / b));
