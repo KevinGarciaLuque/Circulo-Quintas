@@ -7,7 +7,8 @@ import { download } from "../music/files.js";
 // Un enlace a localhost no le abre a nadie más
 const isPublic = !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 
-export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, onImport, onStage, onPrint, notation, session, onStartSession, onEndSession }) {
+export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, onImport, onStage, onPrint, notation, session, onStartSession, onEndSession, library, canLead }) {
+  const { band, bands, canEdit, localSongs } = library;
   const [message, setMessage] = useState("");
   const file = useRef(null);
   const list = setlist.flatMap((id) => songs.find((s) => s.id === id) ?? []);
@@ -64,15 +65,42 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
     if (!chosen) return;
     try {
       const incoming = cleanSongs(JSON.parse(await chosen.text()));
-      onImport(incoming);
-      setMessage(`${incoming.length} canciones importadas.`);
-    } catch {
-      setMessage("Ese archivo no es una copia de repertorio válida.");
+      await upload(incoming);
+    } catch (error) {
+      setMessage(error.message.startsWith("No se guardó") ? error.message : "Ese archivo no es una copia de repertorio válida.");
     }
   };
 
+  const upload = async (incoming) => {
+    await onImport(incoming);
+    setMessage(`${incoming.length} canciones importadas.`);
+  };
+  // Canciones de este equipo que la banda todavía no tiene
+  const missing = canEdit ? localSongs.filter((s) => !songs.some((other) => other.id === s.id)) : [];
+
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
+      {(band || library.error) && (
+        <div className="card flex flex-wrap items-center justify-between gap-2 xl:col-span-2">
+          <div className="min-w-0">
+            <div className="text-xs text-mute">Repertorio en la nube</div>
+            {bands.length > 1 ? (
+              <select className="field !w-auto" aria-label="Banda" value={band.id} onChange={(e) => library.selectBand(Number(e.target.value))}>
+                {bands.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            ) : (
+              <div className="title truncate">{band?.name}</div>
+            )}
+          </div>
+          {!canEdit && <p className="text-sm text-mute">El director mantiene las canciones y la lista.</p>}
+          {missing.length > 0 && (
+            <button className="btn" onClick={attempt(() => upload(missing))}>Subir {missing.length} canciones de este equipo</button>
+          )}
+          {library.error && <p className="w-full text-sm text-red-400" role="alert">{library.error}</p>}
+        </div>
+      )}
       <div className="card space-y-3">
         <h2 className="title">Lista del día</h2>
         {!list.length && <p className="text-sm text-mute">Añade canciones desde tu repertorio en el orden en que se van a tocar.</p>}
@@ -83,9 +111,9 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
               <button className="min-w-0 flex-1 truncate text-left" onClick={() => onStage(list, i)}>
                 {song.title} <span className="text-sm text-mute">· {keyOf(song)}</span>
               </button>
-              <button className="btn !px-3" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${song.title}`}>↑</button>
+              {canEdit && (<><button className="btn !px-3" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${song.title}`}>↑</button>
               <button className="btn !px-3" onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={`Bajar ${song.title}`}>↓</button>
-              <button className="btn !px-3" onClick={() => onSetlist(setlist.filter((id) => id !== song.id))} aria-label={`Quitar ${song.title}`}>×</button>
+              <button className="btn !px-3" onClick={() => onSetlist(setlist.filter((id) => id !== song.id))} aria-label={`Quitar ${song.title}`}>×</button></>)}
             </li>
           ))}
         </ol>
@@ -97,7 +125,7 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
             <button className="btn" onClick={() => onPrint(list)}>PDF</button>
           </div>
         )}
-        {(list.length > 0 || session) && (
+        {canLead && (list.length > 0 || session) && (
           <div className="space-y-2 border-t border-line pt-3">
             <h3 className="font-semibold">Ensayo en vivo</h3>
             {!session ? (
@@ -131,19 +159,19 @@ export default function Songbook({ songs, setlist, onSetlist, onOpen, onDelete, 
                 <div className="text-sm text-mute">{keyOf(song)} · {song.bpm ?? 90} BPM</div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button className="btn !px-3" disabled={setlist.includes(song.id)} onClick={() => onSetlist([...setlist, song.id])}>
+                {canEdit && <button className="btn !px-3" disabled={setlist.includes(song.id)} onClick={() => onSetlist([...setlist, song.id])}>
                   {setlist.includes(song.id) ? "En la lista" : "+ Lista"}
-                </button>
+                </button>}
                 <button className="btn !px-3" onClick={() => onStage([song], 0)}>Tocar</button>
-                <button className="btn !px-3" onClick={() => onOpen(song)}>Editar</button>
-                <button className="btn !px-3" onClick={() => window.confirm(`¿Borrar "${song.title}"?`) && onDelete(song.id)}>Borrar</button>
+                <button className="btn !px-3" onClick={() => onOpen(song)}>{canEdit ? "Editar" : "Abrir"}</button>
+                {canEdit && <button className="btn !px-3" onClick={() => window.confirm(`¿Borrar "${song.title}"?`) && onDelete(song.id)}>Borrar</button>}
               </div>
             </li>
           ))}
         </ul>
         <div className="flex flex-wrap gap-2 border-t border-line pt-3">
           <button className="btn" onClick={backup} disabled={!songs.length}>Descargar copia</button>
-          <button className="btn" onClick={() => file.current.click()}>Restaurar copia</button>
+          {canEdit && <button className="btn" onClick={() => file.current.click()}>Restaurar copia</button>}
           <input ref={file} type="file" accept=".json,application/json" className="hidden" onChange={restore} />
         </div>
         {message && <p className="text-sm text-gold" role="status">{message}</p>}

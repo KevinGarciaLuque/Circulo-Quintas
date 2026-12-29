@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Field from "./Field.jsx";
+import Bands from "./Bands.jsx";
 import { api } from "../music/account.js";
 import { ROLE_NAMES } from "../music/roles.js";
 
@@ -124,6 +125,7 @@ export default function AdminPanel({ user: me, onLogout }) {
                 </ul>
                 {!found.length && <p className="text-sm text-mute">No hay usuarios con esa búsqueda.</p>}
               </div>
+            <Bands users={users} attempt={attempt} />
           </>
       </main>
     </div>

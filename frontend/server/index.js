@@ -6,6 +6,7 @@ import { networkInterfaces } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adminApi, currentUser, firstAdmin } from "./admin.js";
+import { bandApi, canEdit, openBands } from "./bands.js";
 import { openStore } from "./db.js";
 import { openUsers } from "./users.js";
 import { applyChange, hashKey, newId, newKey, newRoom, sameKey } from "./rooms.js";
@@ -31,6 +32,7 @@ try {
 // Sin base de datos la aplicación funciona igual; solo falta el ensayo en vivo
 let store = null;
 let users = null;
+let bands = null;
 if (process.env.MYSQL_URL) {
   try {
     store = await openStore(process.env.MYSQL_URL);
@@ -38,6 +40,7 @@ if (process.env.MYSQL_URL) {
     setInterval(() => store.clean().catch((e) => console.error(e.message)), 86_400_000).unref();
     console.log("Base de datos conectada");
     users = await openUsers(store.pool);
+    bands = await openBands(store.pool);
     await firstAdmin(users, process.env).catch((error) => console.error(`No se creó el super admin: ${error.message}`));
   } catch (error) {
     console.error(`No se pudo conectar con MySQL: ${error.message}`);
@@ -105,11 +108,19 @@ async function api(req, res, path) {
     if (!users) return send(res, 503, { error: "Las cuentas no están disponibles sin base de datos" });
     return adminApi(req, res, path, { users, send, body, ip: clientIp(req) });
   }
+  if (/^\/api\/bands(\/|$)/.test(path)) {
+    if (!bands) return send(res, 503, { error: "Las bandas no están disponibles sin base de datos" });
+    const me = await currentUser(users, req);
+    if (!me) return send(res, 401, { error: "Inicia sesión" });
+    return bandApi(req, res, path, { bands, me, send, body });
+  }
   if (!store || !users) return send(res, 503, { error: "El ensayo en vivo no está disponible" });
   // Las salas son solo para usuarios registrados
-  if (!(await currentUser(users, req))) return send(res, 401, { error: "Inicia sesión" });
+  const me = await currentUser(users, req);
+  if (!me) return send(res, 401, { error: "Inicia sesión" });
 
   if (path === "/api/rooms" && req.method === "POST") {
+    if (!canEdit(me)) return send(res, 403, { error: "Solo el director inicia ensayos" });
     if (tooMany(req) || (await store.count()) >= MAX_ROOMS) return send(res, 429, { error: "Demasiadas salas, intenta más tarde" });
     const room = newRoom((await body(req)).songs);
     const id = newId();

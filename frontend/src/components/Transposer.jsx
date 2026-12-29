@@ -5,7 +5,7 @@ import VoiceKey from "./VoiceKey.jsx";
 import { renderSong } from "../music/song.js";
 import { MAJORS, MINORS, formatChord, guessKey, isExactShape } from "../music/theory.js";
 
-export default function Transposer({ song, onChange, index, onSave, onStage, onPrint, onKey, voice, onVoice, notation }) {
+export default function Transposer({ song, onChange, index, onSave, canSave = true, onStage, onPrint, onKey, voice, onVoice, notation }) {
   const { title, text, originalKey, bpm = 90 } = song;
   const [selected, setSelected] = useState(null);
   const { from, to, result, chords, options, chosen } = renderSong(song, index, notation);
@@ -80,12 +80,13 @@ export default function Transposer({ song, onChange, index, onSave, onStage, onP
           )}
           <SongSheet text={result} className="max-h-[32rem] overflow-auto rounded-2xl border border-line bg-night p-4 text-sm" />
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-on" onClick={onSave} disabled={!title.trim()}>Guardar en repertorio</button>
+            {canSave && <button className="btn btn-on" onClick={onSave} disabled={!title.trim()}>Guardar en repertorio</button>}
             <button className="btn" onClick={onStage}>Modo escenario</button>
             <button className="btn" onClick={onPrint}>PDF</button>
             <button className="btn" onClick={() => navigator.clipboard?.writeText(result)}>Copiar</button>
           </div>
-          {!title.trim() && <p className="text-xs text-mute">Ponle un nombre para poder guardarla.</p>}
+          {!canSave && <p className="text-xs text-mute">Solo el director guarda canciones en la banda.</p>}
+          {canSave && !title.trim() && <p className="text-xs text-mute">Ponle un nombre para poder guardarla.</p>}
         </div>
       )}
     </div>

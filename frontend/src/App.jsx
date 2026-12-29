@@ -4,6 +4,8 @@ import AdminPanel from "./components/AdminPanel.jsx";
 import AccessGate from "./components/AccessGate.jsx";
 import Profile from "./components/Profile.jsx";
 import UserMenu from "./components/UserMenu.jsx";
+import useLibrary from "./components/useLibrary.js";
+import usePersisted from "./components/usePersisted.js";
 import { createRoom, endRoom, publisher } from "./music/live.js";
 import CircleOfFifths from "./components/CircleOfFifths.jsx";
 import KeyPanel from "./components/KeyPanel.jsx";
@@ -14,28 +16,10 @@ import { MAJORS } from "./music/theory.js";
 import StageMode from "./components/StageMode.jsx";
 import PrintSheet from "./components/PrintSheet.jsx";
 import { EMPTY_SONG } from "./music/song.js";
-import { mergeSongs, unpack } from "./music/library.js";
+import { unpack } from "./music/library.js";
 import { Book, Chords, Left, Right, Swap } from "./components/Icons.jsx";
 
 const TABS = [["key", "Acordes", Chords], ["transpose", "Transportar", Swap], ["songs", "Repertorio", Book]];
-
-function usePersisted(name, initial) {
-  const [value, setValue] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(name)) ?? initial;
-    } catch {
-      return initial;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(name, JSON.stringify(value));
-    } catch {
-      // Sin espacio o en modo privado: la app sigue funcionando sin guardar
-    }
-  }, [name, value]);
-  return [value, setValue];
-}
 
 const roomInLink = () => window.location.hash.match(/^#sala=([\w-]+)$/)?.[1] ?? null;
 
@@ -66,9 +50,9 @@ export default function App() {
 function Studio({ notation, setNotation, user, onLogout }) {
   const [index, setIndex] = usePersisted("cq.index", 0);
   const [instrument, setInstrument] = usePersisted("cq.instrument", "piano");
-  const [songs, setSongs] = usePersisted("cq.songs", []);
+  const library = useLibrary(user);
+  const { songs, setlist } = library;
   const [song, setSong] = usePersisted("cq.draft", EMPTY_SONG);
-  const [setlist, setSetlist] = usePersisted("cq.setlist", []);
   const [voice, setVoice] = usePersisted("cq.voice", { low: null, high: null });
   const [stage, setStage] = useState(null); // { songs, start }
   const [printing, setPrinting] = useState(null);
@@ -96,6 +80,13 @@ function Studio({ notation, setNotation, user, onLogout }) {
     if (i !== index && song.capo) setSong({ ...song, capo: 0 });
   };
 
+  // Los fallos al guardar ya se muestran en el repertorio
+  const quiet = (promise) => promise.catch((error) => console.warn(error.message));
+  const libraryRef = useRef(library);
+  useEffect(() => {
+    libraryRef.current = library;
+  });
+
   // Importa la lista que llega en un enlace (#lista=...)
   const importing = useRef(false);
   useEffect(() => {
@@ -106,9 +97,10 @@ function Studio({ notation, setNotation, user, onLogout }) {
       window.history.replaceState(null, "", window.location.pathname);
       try {
         const incoming = await unpack(code);
-        if (window.confirm(`Te compartieron una lista de ${incoming.length} canciones. ¿Guardarla?`)) {
-          setSongs((current) => mergeSongs(current, incoming));
-          setSetlist(incoming.map((s) => s.id));
+        if (!libraryRef.current.canEdit) {
+          window.alert("Solo el director puede añadir canciones al repertorio de la banda.");
+        } else if (window.confirm(`Te compartieron una lista de ${incoming.length} canciones. ¿Guardarla?`)) {
+          quiet(libraryRef.current.importSongs(incoming, incoming.map((s) => s.id)));
           setTab("songs");
         }
       } catch {
@@ -120,11 +112,11 @@ function Studio({ notation, setNotation, user, onLogout }) {
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
-  }, [setSongs, setSetlist]);
+  }, []);
 
   // Tempo y ritmo elegidos en el escenario se guardan con la canción
   const changeSong = (id, changes) => {
-    setSongs((current) => current.map((s) => (s.id === id ? { ...s, ...changes } : s)));
+    quiet(library.changeSong(id, changes));
     setSong((current) => (current.id === id ? { ...current, ...changes } : current));
   };
 
@@ -155,7 +147,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
   const save = () => {
     const saved = { ...song, id: song.id ?? Date.now(), index };
     setSong(saved);
-    setSongs([saved, ...songs.filter((s) => s.id !== saved.id)]);
+    quiet(library.saveSong(saved));
     setTab("songs");
   };
 
@@ -209,6 +201,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
                 onChange={setSong}
                 index={index}
                 onSave={save}
+                canSave={library.canEdit}
                 onStage={() => setStage({ songs: [{ ...song, index }], start: 0 })}
                 onPrint={() => setPrinting([{ ...song, index }])}
                 onKey={select}
@@ -223,8 +216,10 @@ function Studio({ notation, setNotation, user, onLogout }) {
               songs={songs}
               notation={notation}
               setlist={setlist}
-              onSetlist={setSetlist}
-              onImport={(incoming) => setSongs(mergeSongs(songs, incoming))}
+              onSetlist={(ids) => quiet(library.setSetlist(ids))}
+              onImport={(incoming) => library.importSongs(incoming)}
+              library={library}
+              canLead={user.role !== "musico"}
               onStage={openStage}
               session={session}
               onStartSession={startSession}
@@ -232,8 +227,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
               onPrint={setPrinting}
               onOpen={(s) => { setSong(s); setIndex(s.index); setTab("transpose"); }}
               onDelete={(id) => {
-                setSongs(songs.filter((s) => s.id !== id));
-                setSetlist(setlist.filter((x) => x !== id));
+                quiet(library.removeSong(id));
                 if (song.id === id) setSong({ ...song, id: null });
               }}
             />
