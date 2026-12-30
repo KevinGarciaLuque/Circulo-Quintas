@@ -12,15 +12,16 @@ import KeyPanel from "./components/KeyPanel.jsx";
 import Transposer from "./components/Transposer.jsx";
 import Songbook from "./components/Songbook.jsx";
 import Tuner from "./components/Tuner.jsx";
+import Practice from "./components/Practice.jsx";
 import { playChord } from "./music/audio.js";
 import { MAJORS } from "./music/theory.js";
 import StageMode from "./components/StageMode.jsx";
 import PrintSheet from "./components/PrintSheet.jsx";
 import { EMPTY_SONG } from "./music/song.js";
 import { unpack } from "./music/library.js";
-import { Book, Chords, Fork, Left, Right, Swap } from "./components/Icons.jsx";
+import { Book, Chords, Fork, Target, Left, Right, Swap } from "./components/Icons.jsx";
 
-const TABS = [["key", "Acordes", Chords], ["transpose", "Transportar", Swap], ["songs", "Repertorio", Book], ["tuner", "Afinador", Fork]];
+const TABS = [["key", "Acordes", Chords], ["transpose", "Transportar", Swap], ["songs", "Repertorio", Book], ["tuner", "Afinador", Fork], ["practice", "Práctica", Target]];
 
 const roomInLink = () => window.location.hash.match(/^#sala=([\w-]+)$/)?.[1] ?? null;
 
@@ -168,9 +169,9 @@ function Studio({ notation, setNotation, user, onLogout }) {
         <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-full border-2 border-gold font-display text-gold">5</span>
-            <h1 className="whitespace-nowrap font-display text-base leading-tight max-[480px]:sr-only sm:text-xl md:max-lg:sr-only">Círculo de Quintas</h1>
+            <h1 className="whitespace-nowrap font-display text-base leading-tight max-[480px]:sr-only sm:text-xl md:max-xl:sr-only">Círculo de Quintas</h1>
           </div>
-          <nav className="segment hidden md:inline-flex">{tabs("inline-flex items-center gap-2 !px-2.5 lg:!px-4")}</nav>
+          <nav className="segment hidden md:inline-flex">{tabs("inline-flex items-center gap-2 !px-2.5 md:max-xl:[&>svg]:hidden xl:!px-4")}</nav>
           <div className="flex items-center gap-2">
           <div className="segment" role="group" aria-label="Notación">
             {[["solfege", "Do Re Mi"], ["letters", "C D E"]].map(([id, label]) => (
@@ -183,7 +184,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
       </header>
 
       <main className="mx-auto grid max-w-[1800px] items-start gap-4 p-3 sm:p-4 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)] lg:gap-6 lg:p-6 xl:grid-cols-[minmax(380px,520px)_minmax(0,1fr)]">
-        <section className={`${tab === "tuner" ? "max-lg:hidden" : ""} card mx-auto w-full max-w-xl lg:sticky lg:top-20 lg:max-w-[min(100%,calc(100vh-8rem))] lg:min-w-[320px]`}>
+        <section className={`${tab === "tuner" || tab === "practice" ? "max-lg:hidden" : ""} card mx-auto w-full max-w-xl lg:sticky lg:top-20 lg:max-w-[min(100%,calc(100vh-8rem))] lg:min-w-[320px]`}>
           <CircleOfFifths index={index} onChange={select} notation={notation} />
           <div className="mt-3 flex items-center justify-between gap-2">
             <button className="btn" onClick={() => move(-1)} aria-label="Una quinta abajo"><Left /> +1♭</button>
@@ -213,6 +214,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
             </>
           )}
           {tab === "tuner" && <Tuner notation={notation} />}
+          {tab === "practice" && <Practice notation={notation} keyName={MAJORS[index]} />}
           {tab === "songs" && (
             <Songbook
               songs={songs}
@@ -247,7 +249,7 @@ function Studio({ notation, setNotation, user, onLogout }) {
       )}
       {printing && <PrintSheet songs={printing} notation={notation} onDone={endPrint} />}
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {tabs("flex flex-col items-center gap-1 py-2.5 text-xs text-mute aria-pressed:text-gold")}
       </nav>
     </div>

@@ -4,6 +4,8 @@ import useWakeLock from "./useWakeLock.js";
 import Headstock from "./Headstock.jsx";
 import TunerGraph from "./TunerGraph.jsx";
 import { audioContext } from "../music/audio.js";
+import { playChime } from "../music/chime.js";
+import { microphoneError, openMicrophone } from "../music/microphone.js";
 import { formatChord } from "../music/theory.js";
 import { IN_TUNE, TUNINGS, createTracker, detectString, noteHz, parseNote, readString } from "../music/tuner.js";
 
@@ -26,44 +28,6 @@ function playTone(hz) {
   oscillator.start(now);
   oscillator.stop(now + TONE);
   return oscillator;
-}
-
-// Dos campanadas cortas para avisar que la cuerda quedó afinada. Son más agudas
-// que cualquier cuerda, así que no se confunden con una
-function playChime() {
-  const ctx = audioContext();
-  [1318.5, 1975.5].forEach((hz, i) => {
-    const at = ctx.currentTime + i * 0.11;
-    const oscillator = new OscillatorNode(ctx, { frequency: hz });
-    const gain = new GainNode(ctx, { gain: 0 });
-    gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(0.35, at + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
-    oscillator.connect(gain).connect(ctx.destination);
-    oscillator.start(at);
-    oscillator.stop(at + 0.4);
-  });
-}
-
-// Escucha el micrófono y entrega la frecuencia de cada lectura
-async function listen(onPitch, target) {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite usar el micrófono aquí (se necesita https).");
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  const ctx = audioContext();
-  const source = ctx.createMediaStreamSource(stream);
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 8192;
-  source.connect(analyser);
-  const buffer = new Float32Array(analyser.fftSize);
-  const timer = setInterval(() => {
-    analyser.getFloatTimeDomainData(buffer);
-    onPitch(detectString(buffer, ctx.sampleRate, { target: target() }));
-  }, EVERY);
-  return () => {
-    clearInterval(timer);
-    source.disconnect();
-    stream.getTracks().forEach((track) => track.stop());
-  };
 }
 
 // Bandas que corren hacia la derecha si la cuerda está alta y hacia la
@@ -165,16 +129,17 @@ export default function Tuner({ notation }) {
     setError("");
     setOn(true);
     try {
-      const release = await listen(onPitch, () => {
+      const target = () => {
         const { strings, a4: reference, chosen: fixed } = current.current;
         return fixed === null ? null : noteHz(parseNote(strings[fixed]).midi, reference);
-      });
+      };
+      const release = await openMicrophone(8192, EVERY, (samples, rate) => onPitch(detectString(samples, rate, { target: target() })));
       // El permiso puede llegar cuando ya se salió de la pantalla
       if (!alive.current) return release();
       stop.current = release;
     } catch (e) {
       setOn(false);
-      setError(e.name === "NotAllowedError" ? "Hay que permitir el micrófono." : e.name === "NotFoundError" ? "No se encontró un micrófono." : e.message);
+      setError(microphoneError(e));
     }
   };
 

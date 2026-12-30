@@ -5,7 +5,7 @@
   <key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Se usa el micrófono para detectar tu tono y afinar tu instrumento. El sonido no se graba ni se envía.</string>
+	<string>Se usa el micrófono para detectar tu tono, afinar tu instrumento y practicar acordes. El sonido no se graba ni se envía.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
