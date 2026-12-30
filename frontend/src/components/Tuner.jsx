@@ -7,7 +7,7 @@ import { audioContext } from "../music/audio.js";
 import { formatChord } from "../music/theory.js";
 import { IN_TUNE, TUNINGS, createTracker, detectString, noteHz, parseNote, readString } from "../music/tuner.js";
 
-const EVERY = 60; // milisegundos entre lecturas
+const EVERY = 30; // milisegundos entre lecturas
 const LOOSE = 5; // ya afinada, no se da por desafinada hasta pasar estos cents
 const TONE = 2.5; // segundos que suena la nota de referencia
 
@@ -129,7 +129,7 @@ export default function Tuner({ notation }) {
     if (performance.now() < muted.current) return;
     if (!hz) {
       // Tras un momento sin sonido la lectura queda atenuada
-      if (++silence.current === 8) {
+      if (++silence.current === 16) {
         tracker.current.reset();
         steady.current = 0;
         tuned.current = null;
@@ -146,7 +146,7 @@ export default function Tuner({ notation }) {
     tuned.current = inTune ? index : null;
     setReading({ hz: value, active: true, inTune });
     steady.current = inTune ? steady.current + 1 : 0;
-    if (steady.current !== 8) return;
+    if (steady.current !== 16) return;
     setDone((all) => (all.includes(index) ? all : [...all, index]));
     if (!sound) return;
     muted.current = performance.now() + 600; // que el micrófono no oiga las campanadas

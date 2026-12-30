@@ -59,7 +59,7 @@ export default function TunerGraph({ cents, active, inTune }) {
       <span className="absolute left-3 top-3 text-2xl text-mute" aria-hidden="true">♭</span>
       <span className="absolute right-3 top-3 text-2xl text-mute" aria-hidden="true">♯</span>
       <canvas ref={canvas} className="absolute inset-x-0 bottom-0 h-[calc(100%-4.5rem)] w-full" aria-hidden="true" />
-      <div data-bubble className="absolute top-2 -translate-x-1/2 transition-[left] duration-150 ease-linear" style={{ left: `${50 + position * 42}%`, color: color(active, inTune) }}>
+      <div data-bubble className="absolute top-2 -translate-x-1/2 transition-[left] duration-75 ease-linear" style={{ left: `${50 + position * 42}%`, color: color(active, inTune) }}>
         <div className={`flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold tabular-nums ${inTune ? "bg-mint/20" : "bg-night"}`}>
           {!active ? "" : inTune ? "✓" : Math.abs(shown) > 99 ? (shown > 0 ? "♯♯" : "♭♭") : `${shown > 0 ? "+" : ""}${shown}`}
         </div>

@@ -172,42 +172,54 @@ export function detectString(samples, sampleRate, { quiet = 0.0015, target = nul
 
 const apart = (a, b) => Math.abs(1200 * Math.log2(a / b));
 
-// Junta las lecturas de una nota en un valor estable. Las primeras se descartan
-// porque al pulsar la cuerda suena un poco más aguda. Una lectura suelta que se
-// dispara no cuenta; tres seguidas en otro sitio son otra cuerda (seis si es un
-// armónico de la anterior, que es el error típico con ruido)
-export function createTracker(length = 14) {
-  let list = [];
+// Junta las lecturas de una nota. Con la cuerda quieta promedia mucho, para que
+// no tiemble; cuando se gira la clavija la sigue casi al instante. Las primeras
+// lecturas se descartan porque al pulsar suena un poco más aguda. Una lectura
+// suelta que se dispara no cuenta; cinco seguidas en otro sitio son otra cuerda
+// (diez si es un armónico de la anterior, que es el error típico con ruido)
+export function createTracker() {
+  let recent = []; // últimas lecturas, para quitar picos sueltos
+  let value = null;
+  let trend = 0; // cents que se ha ido moviendo la lectura, con signo
   let strays = [];
-  let skip = 2;
+  let skip = 3;
+  const reset = () => {
+    recent = [];
+    value = null;
+    trend = 0;
+    strays = [];
+    skip = 3;
+  };
   return {
-    reset() {
-      list = [];
-      strays = [];
-      skip = 2;
-    },
+    reset,
     push(hz) {
-      if (list.length && apart(hz, median(list)) > 80) {
+      if (value && apart(hz, value) > 80) {
         if (strays.length && apart(hz, strays[0]) > 80) strays = [];
         strays.push(hz);
-        const ratio = Math.max(hz / median(list), median(list) / hz);
+        const ratio = Math.max(hz / value, value / hz);
         const harmonic = Math.round(ratio) > 1 && apart(ratio, Math.round(ratio)) < 40;
-        if (strays.length < (harmonic ? 6 : 3)) return null;
-        list = [];
+        if (strays.length < (harmonic ? 10 : 5)) return null;
+        const kept = strays.slice(0, -1);
+        reset();
+        recent = kept;
         skip = 0;
-        list.push(...strays.slice(0, -1));
       }
       strays = [];
       if (skip > 0) {
         skip--;
         return null;
       }
-      list.push(hz);
-      if (list.length > length) list.shift();
-      if (list.length < 3) return null;
-      const middle = median(list);
-      const near = list.filter((value) => apart(value, middle) < 12);
-      return near.length ? near.reduce((a, b) => a + b, 0) / near.length : middle;
+      recent.push(hz);
+      if (recent.length > 3) recent.shift();
+      if (recent.length < 3) return null;
+      const middle = median(recent);
+      if (!value) return (value = middle);
+      const move = 1200 * Math.log2(middle / value);
+      // El temblor sube y baja y se anula; un giro de clavija empuja siempre al mismo lado
+      trend += 0.3 * (move - trend);
+      const weight = Math.min(0.7, 0.06 + Math.abs(trend) / 4);
+      value *= 2 ** ((weight * move) / 1200);
+      return value;
     },
   };
 }

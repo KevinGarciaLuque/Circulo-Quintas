@@ -54,6 +54,24 @@ test("con una cuerda elegida ignora las demás y los sonidos lejanos", () => {
   assert.ok(Math.abs(centsBetween(detectString(pluck(flat, rate), rate, { target: low }), flat)) < 3);
 });
 
+test("al girar la clavija sigue la cuerda casi al instante", () => {
+  const tracker = createTracker();
+  let value;
+  for (let i = 0; i < 20; i++) value = tracker.push(108);
+  // Sube medio cent por lectura, unos 17 cents por segundo
+  let hz = 108;
+  for (let i = 0; i < 40; i++) {
+    hz *= 2 ** (0.5 / 1200);
+    value = tracker.push(hz);
+  }
+  assert.ok(Math.abs(centsBetween(value, hz)) < 3, `${centsBetween(value, hz).toFixed(2)} cents`);
+  // Quieta y con temblor en las lecturas, casi no se mueve
+  const shown = [];
+  for (let i = 0; i < 60; i++) shown.push(tracker.push(hz * 2 ** ((i % 2 ? 1.5 : -1.5) / 1200)));
+  const settled = shown.slice(20);
+  assert.ok(centsBetween(Math.max(...settled), Math.min(...settled)) < 1);
+});
+
 test("el zumbido solo no es una nota", () => {
   const hum = Float32Array.from({ length: 8192 }, (_, i) => 0.006 * Math.sin((2 * Math.PI * 60 * i) / 48000));
   assert.equal(detectString(hum, 48000), null);
@@ -62,11 +80,11 @@ test("el zumbido solo no es una nota", () => {
 test("el seguimiento descarta el ataque y los saltos sueltos", () => {
   const tracker = createTracker();
   const read = (values) => values.map((hz) => tracker.push(hz)).at(-1);
-  assert.equal(read([112, 111, 110, 110]), null); // faltan lecturas
+  assert.equal(read([113, 112, 111, 110, 110]), null); // faltan lecturas
   assert.equal(read([110]), 110);
   assert.equal(tracker.push(220), null);
   assert.equal(tracker.push(110), 110);
-  assert.equal(read([146.8, 146.8, 146.8]), 146.8); // cambió de cuerda
+  assert.equal(read([146.8, 146.8, 146.8, 146.8, 146.8]), 146.8); // cambió de cuerda
   tracker.reset();
   assert.equal(tracker.push(110), null);
 });
